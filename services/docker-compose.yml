@@ -1,15 +1,32 @@
 services:
   orders:
-    build: ./orders
+    build:
+      context: ./orders
+      target: dev
+    init: true
+    volumes:
+      - ./orders:/app/src:ro
     ports:
       - "127.0.0.1:8080:8080"
 
   messages:
-    build: ./messages
+    build:
+      context: ./messages
+      target: dev
+    init: true
+    volumes:
+      - ./messages:/app:ro
+      - /app/node_modules
     ports:
       - "127.0.0.1:8081:8080"
 
   users:
-    build: ./users
+    build:
+      context: ./users
+      target: dev
+    init: true
+    volumes:
+      - ./users:/app:ro
+      - /app/node_modules
     ports:
       - "127.0.0.1:8082:8080"

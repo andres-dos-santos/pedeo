@@ -1,7 +1,13 @@
-FROM node:24-alpine AS build
+FROM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+
+FROM deps AS dev
+USER node
+CMD ["npm", "run", "dev"]
+
+FROM deps AS build
 COPY tsconfig.json server.ts ./
 RUN npm run build
 

@@ -1,3 +1,8 @@
+FROM golang:1-alpine AS dev
+RUN go install github.com/air-verse/air@v1.61.7
+WORKDIR /app
+CMD ["air", "-c", "src/.air.toml"]
+
 FROM golang:1-alpine AS build
 WORKDIR /app
 COPY go.mod main.go ./

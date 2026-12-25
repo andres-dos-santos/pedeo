@@ -1,0 +1,12 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -C src -o ../tmp/orders ."
+bin = "tmp/orders"
+include_ext = ["go", "mod", "sum"]
+exclude_dir = ["tmp", "vendor"]
+poll = true
+poll_interval = 500
+delay = 200
+stop_on_error = true
