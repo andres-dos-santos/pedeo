@@ -9,6 +9,7 @@ CMD ["npm", "run", "dev"]
 
 FROM deps AS build
 COPY tsconfig.json server.ts ./
+COPY src ./src
 RUN npm run build
 
 FROM node:24-alpine

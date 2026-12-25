@@ -6,13 +6,18 @@
   "scripts": {
     "start": "node dist/server.js",
     "build": "tsc",
-    "dev": "node --watch server.ts"
+    "dev": "node --watch server.ts",
+    "test": "tsc -p tsconfig.test.json && node --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/swagger-ui": "^5.2.6",
     "fastify": "^5.12.10"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^12.1.0",
     "@types/node": "^24.19.5",
+    "ajv": "^8.20.0",
     "typescript": "^5.9.3"
   }
 }

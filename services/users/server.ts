@@ -1,9 +1,7 @@
-import Fastify from 'fastify'
+import { buildApp } from './src/adapters/in/http.ts'
 
-const app = Fastify({ logger: true })
+const app = await buildApp(process.env.APP_ENV, true)
 const port = Number(process.env.PORT ?? 8080)
-
-app.get('/health', async () => ({ service: 'users', status: 'ok' }))
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, async () => {

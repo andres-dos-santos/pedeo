@@ -5,7 +5,10 @@ CMD ["air", "-c", "src/.air.toml"]
 
 FROM golang:1-alpine AS build
 WORKDIR /app
-COPY go.mod main.go ./
+COPY go.mod go.sum ./
+RUN go mod download
+COPY main.go http.go ./
+COPY docs ./docs
 RUN CGO_ENABLED=0 go build -o /orders .
 
 FROM scratch
