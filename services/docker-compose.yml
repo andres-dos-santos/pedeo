@@ -1,0 +1,15 @@
+services:
+  orders:
+    build: ./orders
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  messages:
+    build: ./messages
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  users:
+    build: ./users
+    ports:
+      - "127.0.0.1:8082:8080"
