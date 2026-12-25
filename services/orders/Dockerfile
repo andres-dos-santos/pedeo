@@ -1,5 +1,10 @@
-FROM golang:1-alpine
+FROM golang:1-alpine AS build
 WORKDIR /app
-COPY . .
+COPY go.mod main.go ./
+RUN CGO_ENABLED=0 go build -o /orders .
+
+FROM scratch
+COPY --from=build /orders /orders
+USER 65532:65532
 EXPOSE 8080
-CMD ["go", "run", "."]
+ENTRYPOINT ["/orders"]
