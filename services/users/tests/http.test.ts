@@ -11,16 +11,23 @@ test('Swagger requires explicit development mode', () => {
   }
 })
 
-test('production hides documentation and keeps health available', async t => {
+test('production hides documentation and keeps health available', async (t) => {
   const app = await buildApp('production')
   t.after(() => app.close())
-  for (const path of ['/docs', '/docs/', '/docs/json', '/docs/yaml', '/openapi.json', '/docs/static/swagger-ui.css']) {
+  for (const path of [
+    '/docs',
+    '/docs/',
+    '/docs/json',
+    '/docs/yaml',
+    '/openapi.json',
+    '/docs/static/swagger-ui.css'
+  ]) {
     assert.equal((await app.inject(path)).statusCode, 404, path)
   }
   assert.equal((await app.inject('/health')).statusCode, 200)
 })
 
-test('Swagger UI and the public contract describe the actual health response', async t => {
+test('Swagger UI and the public contract describe the actual health response', async (t) => {
   const app = await buildApp('development')
   t.after(() => app.close())
   const page = await app.inject('/docs/')

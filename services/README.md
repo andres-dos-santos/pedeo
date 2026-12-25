@@ -56,3 +56,15 @@ Sem Docker, use Go 1.23 ou superior e Node.js 24 com npm.
 ```
 
 Cada suíte testa a regra de acesso à documentação, verifica o isolamento em produção e compara a resposta HTTP com o schema e o exemplo publicados. Os testes usam requisições em memória e dispensam servidores externos.
+
+## Lint e formatação
+
+Execute a partir de `services/` após instalar as dependências com `npm ci` em cada serviço Node.
+
+```sh
+sh orders/lint.sh
+(cd messages && npm run lint)
+(cd users && npm run lint)
+```
+
+O script Go exige formatação com `gofmt` e executa `go vet ./...`. Para aplicar a formatação, use `gofmt -w orders`. Em cada serviço Node, o Biome verifica o código TypeScript e os testes. Use `npm run lint:fix` para aplicar correções seguras ou `npm run format` para ajustar apenas a formatação.

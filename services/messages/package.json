@@ -7,7 +7,10 @@
     "start": "node dist/server.js",
     "build": "tsc",
     "dev": "node --watch server.ts",
-    "test": "tsc -p tsconfig.test.json && node --test \"tests/**/*.test.ts\""
+    "test": "tsc -p tsconfig.test.json && node --test \"tests/**/*.test.ts\"",
+    "lint": "biome ci .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write ."
   },
   "dependencies": {
     "@fastify/swagger": "^9.10.0",
@@ -16,6 +19,7 @@
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
+    "@biomejs/biome": "2.6.12",
     "@types/node": "^24.19.5",
     "ajv": "^8.20.0",
     "typescript": "^5.9.3"
