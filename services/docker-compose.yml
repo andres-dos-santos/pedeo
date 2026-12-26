@@ -53,6 +53,21 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
+  orders-worker:
+    build:
+      context: ./orders
+      target: dev
+    init: true
+    depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    environment: *orders-db
+    volumes:
+      - ./orders:/app/src:ro
+    command: ["go", "run", "-C", "src", "./cmd/orders-worker"]
+
   messages:
     depends_on:
       postgres:
