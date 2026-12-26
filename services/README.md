@@ -62,9 +62,30 @@ A primeira versão atende à retirada com pagamento no balcão. `customer_id` é
 
 O total em `total_cents` usa centavos de real. O campo `items` guarda uma cópia dos itens no momento do pedido, por exemplo `[{"name":"Café","quantity":1,"unit_price_cents":350}]`. O banco exige uma lista não vazia. A validação de cada item, do total calculado e das transições de estado cabe à aplicação.
 
+## Criar um pedido para retirada
+
+Use uma chave nova por compra. Em caso de timeout ou falha, repita a mesma chave com os mesmos dados.
+
+```sh
+curl -i http://localhost:8080/orders \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: pickup-42' \
+  -d '{"restaurant_id":"764aae53-aaf1-439b-a204-958d7f868151","customer_name":"Ana","items":[{"name":"Café","quantity":2,"unit_price_cents":350}]}'
+```
+
+O primeiro envio retorna HTTP 201 com um identificador gerado pelo banco.
+
+```json
+{"id":"56a4cf00-79bd-4df9-914a-2bd57f316052","status":"received","total_cents":700}
+```
+
+O cliente ainda aguarda a confirmação da cozinha. A operação não cobra nem envia notificações. Enquanto o registro existir, repetir a compra no mesmo restaurante retorna HTTP 200 com o mesmo ID e o estado atual. Alterar dados ou a ordem dos itens com a mesma chave retorna HTTP 409. Outro restaurante pode usar a mesma chave de forma independente.
+
+O endpoint é público e calcula o total com preços enviados pelo cliente. Antes de abrir para vendas reais, valide os preços e a disponibilidade no cardápio e vincule o cliente à identidade autenticada quando aplicável. Consulte o Swagger para limites e erros. O teste de concorrência em `orders/tests/create-order.mjs` grava pedidos e altera estados apenas no ambiente descartável de CI.
+
 ## Consultar a saúde
 
-Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A única operação de aplicação atual é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
+Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A consulta de saúde é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
 
 ```sh
 curl -i http://localhost:8080/health
