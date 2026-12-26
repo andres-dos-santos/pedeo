@@ -31,7 +31,7 @@ func get(t *testing.T, h http.Handler, path string, status int) *httptest.Respon
 }
 
 func TestProductionHidesDocsButKeepsHealth(t *testing.T) {
-	h, err := newHandler("production")
+	h, err := newHandler("production", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestProductionHidesDocsButKeepsHealth(t *testing.T) {
 }
 
 func TestHealthMatchesPublishedContract(t *testing.T) {
-	h, err := newHandler("development")
+	h, err := newHandler("development", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

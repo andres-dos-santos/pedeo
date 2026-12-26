@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	httpapi "github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/in/http"
+	"github.com/andres-dos-santos/pedeo/services/orders/internal/application"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/swaggest/swgui/v5emb"
 )
@@ -16,8 +18,9 @@ func docsEnabled(environment string) bool {
 	return environment == "development"
 }
 
-func newHandler(environment string) (http.Handler, error) {
+func newHandler(environment string, store application.Store) (http.Handler, error) {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"service": "orders", "status": "ok"})
