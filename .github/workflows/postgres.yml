@@ -67,9 +67,10 @@ jobs:
                 target: !reset null
               volumes: !reset []
           YAML
+          trap 'docker compose -f docker-compose.yml -f ci.yml logs --tail 30 orders users messages' ERR
           docker compose -f docker-compose.yml -f ci.yml up --build -d
           for port in 8080 8081 8082; do
-            curl -fsS --retry 10 --retry-delay 1 --retry-connrefused "http://localhost:$port/health"
+            curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 "http://localhost:$port/health"
             curl -fsS "http://localhost:$port/openapi.json" >/dev/null
             curl -fsSL "http://localhost:$port/docs/" >/dev/null
           done
