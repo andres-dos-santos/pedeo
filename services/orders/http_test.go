@@ -41,7 +41,7 @@ func TestProductionHidesDocsButKeepsHealth(t *testing.T) {
 	get(t, h, "/health", 200)
 }
 
-func TestHealthMatchesPublishedContract(t *testing.T) {
+func TestPublishedRoutesAndHealthContract(t *testing.T) {
 	h, err := newHandler("development", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +57,9 @@ func TestHealthMatchesPublishedContract(t *testing.T) {
 	}
 	if err = doc.Validate(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+	if doc.Paths.Value("/orders/validate") != nil {
+		t.Fatal("removed /orders/validate path is still published")
 	}
 	path := doc.Paths.Value("/health")
 	if doc.OpenAPI != "3.0.3" || path == nil || path.Get == nil {
@@ -93,15 +96,21 @@ func TestRoutingFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		path        string
-		status      int
-		code, allow string
+		method, path string
+		status       int
+		code, allow  string
 	}{
-		{"/unknown", 404, "not_found", ""},
-		{"/orders", 405, "method_not_allowed", "POST"},
-		{"/orders/validate", 405, "method_not_allowed", "POST"},
+		{http.MethodGet, "/unknown", http.StatusNotFound, "not_found", ""},
+		{http.MethodGet, "/orders", http.StatusMethodNotAllowed, "method_not_allowed", "POST"},
+		{http.MethodGet, "/orders/validate", http.StatusNotFound, "not_found", ""},
+		{http.MethodPost, "/orders/validate", http.StatusNotFound, "not_found", ""},
 	} {
-		res := get(t, h, tc.path, tc.status)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, httptest.NewRequest(tc.method, tc.path, nil))
+		if res.Code != tc.status {
+			t.Fatalf("%s %s: got %d, want %d", tc.method, tc.path, res.Code, tc.status)
+		}
+
 		var body map[string]any
 		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
