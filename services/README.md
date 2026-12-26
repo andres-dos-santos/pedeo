@@ -17,9 +17,23 @@ As dependências Node ficam na imagem. Após alterar dependências, execute nova
 
 O Compose define `APP_ENV=development` e restringe as portas ao computador local. Qualquer outro valor ou a ausência da variável desativa a documentação. Cada processo usa `PORT` com valor padrão 8080. Fora do Docker, escolha portas diferentes ao executar os serviços em paralelo.
 
+## RabbitMQ local
+
+Para iniciar apenas o RabbitMQ, execute os comandos abaixo em `services`. Se o arquivo `.env` já existir, o script adiciona somente as credenciais ausentes do RabbitMQ e mantém as senhas atuais.
+
+```sh
+sh postgres/setup.sh
+docker compose up -d --wait rabbitmq
+docker compose ps rabbitmq
+```
+
+Abra o [painel de gerenciamento](http://127.0.0.1:15672) com `RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS` do arquivo `.env`. O endereço AMQP é `127.0.0.1:5672` no computador e `rabbitmq:5672` na rede do Compose. O health check verifica se o broker está em execução e se aceita conexões nas portas configuradas.
+
+O volume `rabbitmq_data` mantém os dados após `docker compose down`. O usuário inicial é criado na primeira inicialização do volume. Alterar o arquivo `.env` depois disso não troca a senha no broker. O worker continua apenas consultando o PostgreSQL.
+
 ## PostgreSQL local
 
-O script usa OpenSSL para gerar senhas aleatórias em `.env` e preserva arquivos existentes. Se você já tem esse arquivo, defina quatro senhas distintas em `POSTGRES_PASSWORD`, `ORDERS_PASSWORD`, `MESSAGES_PASSWORD` e `USERS_PASSWORD`.
+O script usa OpenSSL para gerar senhas aleatórias em `.env` e preserva as credenciais existentes. Se você já tem esse arquivo, defina quatro senhas distintas em `POSTGRES_PASSWORD`, `ORDERS_PASSWORD`, `MESSAGES_PASSWORD` e `USERS_PASSWORD`.
 
 | Serviço | Banco | Usuário |
 | --- | --- | --- |
