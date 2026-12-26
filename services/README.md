@@ -4,10 +4,10 @@ Execute os comandos deste guia no diretório `services`. Para iniciar com recarg
 
 ```sh
 sh postgres/setup.sh
-docker compose up --build --renew-anon-volumes
+docker compose up --build
 ```
 
-A opção `--renew-anon-volumes` recria os volumes anônimos de dependências Node na atualização. No Compose atual eles contêm apenas `node_modules`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
+As dependências Node ficam na imagem. Após alterar dependências, execute novamente `docker compose up --build`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
 
 | Serviço | Swagger UI | OpenAPI 3.0.3 | Saúde |
 | --- | --- | --- | --- |
@@ -34,6 +34,33 @@ docker compose exec postgres sh -c 'PGPASSWORD="$ORDERS_PASSWORD" psql -h postgr
 ```
 
 O volume `postgres_data` permanece após `docker compose down`. **O comando `docker compose down -v` apaga os dados locais.** Guarde o arquivo `.env`. O PostgreSQL executa `postgres/init.sql` apenas ao inicializar um volume vazio. Para trocar uma senha existente, altere a função no banco com `\password nome_do_usuario` no psql como administrador, atualize o arquivo e recrie os contêineres.
+
+### Conexões das APIs
+
+Cada processo abre um pool de até 10 conexões e verifica o acesso ao banco antes de aceitar requisições. Se a configuração estiver incompleta ou a conexão falhar, corrija a configuração e reinicie o serviço. A verificação usa um limite de 5 segundos para conexão. As conexões ociosas expiram após 30 segundos. Ao receber `SIGTERM` ou `SIGINT`, a API encerra o servidor HTTP e fecha o pool.
+
+O Compose local usa `PGSSLMODE=disable` na rede interna de desenvolvimento. Fora do Compose, forneça as cinco variáveis de conexão listadas acima e configure TLS para o ambiente de destino. A rota `GET /health` continua verificando apenas o processo HTTP. Para inspecionar as sessões logo após a inicialização, execute
+
+```sh
+docker compose exec postgres psql -U postgres -c "SELECT datname, usename, state FROM pg_stat_activity WHERE usename IN ('orders_app', 'messages_app', 'users_app')"
+```
+
+### Migrações de Orders
+
+O Compose aguarda o PostgreSQL, executa o Goose com o usuário `orders_app` e só inicia Orders se a migração terminar com sucesso. O contêiner `orders-migrate` encerra com código zero após aplicar as versões pendentes em `pedeo_orders`. O histórico fica em `goose_db_version`. Isso também funciona em volumes existentes.
+
+Para consultar as versões ou aplicar novas migrações com o banco em execução, use
+
+```sh
+docker compose run --rm orders-migrate status
+docker compose run --rm orders-migrate up
+```
+
+Crie a próxima versão em `orders/migrations/00002_descricao.sql` com as seções `-- +goose Up` e `-- +goose Down`. Preserve as versões já aplicadas. O comando `docker compose run --rm orders-migrate down` reverte a última versão. **Reverter a versão 1 apaga a tabela e todos os pedidos.** Use um banco descartável para testar a reversão.
+
+A primeira versão atende à retirada com pagamento no balcão. `customer_id` é opcional para pedidos de visitantes. Os identificadores externos são UUIDs sem chaves estrangeiras entre serviços. A chave de idempotência é única por restaurante. O pedido começa em `received` e a cozinha confirma com `accepted`. O pagamento é registrado em `paid_at`.
+
+O total em `total_cents` usa centavos de real. O campo `items` guarda uma cópia dos itens no momento do pedido, por exemplo `[{"name":"Café","quantity":1,"unit_price_cents":350}]`. O banco exige uma lista não vazia. A validação de cada item, do total calculado e das transições de estado cabe à aplicação.
 
 ## Consultar a saúde
 

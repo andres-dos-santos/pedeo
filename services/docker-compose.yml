@@ -16,8 +16,27 @@ services:
       retries: 20
       start_period: 5s
 
+  orders-migrate:
+    build:
+      context: ./orders
+      target: migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &orders-db
+      PGHOST: postgres
+      PGSSLMODE: disable
+      PGPORT: "5432"
+      PGDATABASE: pedeo_orders
+      PGUSER: orders_app
+      PGPASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
+    volumes:
+      - ./orders/migrations:/migrations:ro
+
   orders:
     depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     build:
@@ -26,11 +45,7 @@ services:
     init: true
     environment:
       APP_ENV: development
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGDATABASE: pedeo_orders
-      PGUSER: orders_app
-      PGPASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
+      <<: *orders-db
     volumes:
       - ./orders:/app/src:ro
     ports:
@@ -47,13 +62,18 @@ services:
     environment:
       APP_ENV: development
       PGHOST: postgres
+      PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_messages
       PGUSER: messages_app
       PGPASSWORD: ${MESSAGES_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
-      - ./messages:/app:ro
-      - /app/node_modules
+      - ./messages/src:/app/src:ro
+      - ./messages/server.ts:/app/server.ts:ro
+      - ./messages/tests:/app/tests:ro
+      - ./messages/tsconfig.json:/app/tsconfig.json:ro
+      - ./messages/tsconfig.test.json:/app/tsconfig.test.json:ro
+      - ./messages/biome.json:/app/biome.json:ro
     ports:
       - "127.0.0.1:8081:8080"
 
@@ -68,13 +88,18 @@ services:
     environment:
       APP_ENV: development
       PGHOST: postgres
+      PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_users
       PGUSER: users_app
       PGPASSWORD: ${USERS_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
-      - ./users:/app:ro
-      - /app/node_modules
+      - ./users/src:/app/src:ro
+      - ./users/server.ts:/app/server.ts:ro
+      - ./users/tests:/app/tests:ro
+      - ./users/tsconfig.json:/app/tsconfig.json:ro
+      - ./users/tsconfig.test.json:/app/tsconfig.test.json:ro
+      - ./users/biome.json:/app/biome.json:ro
     ports:
       - "127.0.0.1:8082:8080"
 
