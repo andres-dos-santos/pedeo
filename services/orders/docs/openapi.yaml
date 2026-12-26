@@ -33,9 +33,10 @@ paths:
         Operação pública de desenvolvimento. Não valida identidade, cardápio ou preço.
         O servidor soma quantidade × preço unitário em centavos de real.
         O estado received indica registro, sem confirmação da cozinha ou cobrança.
+        A primeira criação grava o pedido e o evento order.created.v1 na mesma transação.
         Reenvie a mesma chave e os mesmos dados após falha ou timeout. Enquanto o pedido existir,
         a chave é única no restaurante. A ordem dos itens importa, a ordem das propriedades não.
-        Campos opcionais nulos equivalem à ausência. A repetição retorna o estado atual.
+        Campos opcionais nulos equivalem à ausência. A repetição retorna o estado atual sem gravar outro evento.
       security: []
       parameters:
         - in: header
@@ -59,7 +60,7 @@ paths:
                 - { name: Café, quantity: 2, unit_price_cents: 350 }
       responses:
         '201':
-          description: Pedido gravado pela primeira vez.
+          description: Pedido e evento de criação gravados juntos no PostgreSQL.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OrderResponse' }
@@ -121,7 +122,7 @@ paths:
                   code: unsupported_media_type
                   message: Use application/json.
         '503':
-          description: Resultado incerto. Repita com a mesma chave e dados.
+          description: Falha de persistência ou confirmação da transação. Repita com a mesma chave e dados.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OrderError' }

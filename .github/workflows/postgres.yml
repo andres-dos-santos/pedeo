@@ -68,6 +68,11 @@ jobs:
           migrate up
           migrate status
           sql < orders/tests/migrations.sql
+          test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NOT NULL")" = t
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NULL")" = t
+          test "$(sql <<< "SELECT to_regclass('public.orders') IS NOT NULL")" = t
+          migrate up
       - name: Verify service connections using production builds
         working-directory: services
         run: |
@@ -100,6 +105,6 @@ jobs:
               "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pedeo_$service' AND usename = '${service}_app' AND backend_type = 'client backend'")
             test "$sessions" -gt 0
           done
-      - name: Verify concurrent order creation and safe retries
+      - name: Verify order outbox atomicity, concurrency, and safe retries
         working-directory: services
         run: node orders/tests/create-order.mjs
