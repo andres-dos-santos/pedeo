@@ -9,18 +9,20 @@ import (
 )
 
 type spy struct {
-	calls int
-	total int64
+	calls   int
+	total   int64
+	receipt Receipt
+	err     error
 }
 
 func (s *spy) CreateOnce(_ context.Context, _ string, _ domain.Order, total int64) (Receipt, error) {
 	s.calls++
 	s.total = total
-	return Receipt{}, ErrConflict
+	return s.receipt, s.err
 }
 
 func TestCreate(t *testing.T) {
-	s := new(spy)
+	s := &spy{err: ErrConflict}
 	c := CreateOrder{Store: s}
 	o := domain.Order{RestaurantID: "764aae53-aaf1-439b-a204-958d7f868151", CustomerName: "Ana",
 		Items: []domain.Item{{Name: "Coffee", Quantity: 2, UnitPriceCents: 350}, {Name: "Tea", Quantity: 1, UnitPriceCents: 100}}}
@@ -44,5 +46,36 @@ func TestCreate(t *testing.T) {
 	}
 	if s.calls != 1 {
 		t.Fatal("invalid requests reached persistence")
+	}
+}
+
+func TestCreateReturnsStoreResult(t *testing.T) {
+	o := domain.Order{
+		RestaurantID: "764aae53-aaf1-439b-a204-958d7f868151",
+		CustomerName: "Ana",
+		Items:        []domain.Item{{Name: "Coffee", Quantity: 2, UnitPriceCents: 350}},
+	}
+	writeFailure := errors.New("outbox write failed")
+	for _, tc := range []struct {
+		name    string
+		receipt Receipt
+		err     error
+	}{
+		{"new order", Receipt{ID: "order-id", Status: "received", TotalCents: 700, Created: true}, nil},
+		{"replayed with current status", Receipt{ID: "order-id", Status: "accepted", TotalCents: 700}, nil},
+		{"outbox failure", Receipt{}, writeFailure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &spy{receipt: tc.receipt, err: tc.err}
+			create := CreateOrder{Store: store}
+
+			receipt, err := create.Execute(context.Background(), "key", o)
+			if receipt != tc.receipt || !errors.Is(err, tc.err) {
+				t.Fatalf("got (%+v, %v), want (%+v, %v)", receipt, err, tc.receipt, tc.err)
+			}
+			if store.calls != 1 || store.total != 700 {
+				t.Fatalf("got %d store calls and total %d, want one call with total 700", store.calls, store.total)
+			}
+		})
 	}
 }

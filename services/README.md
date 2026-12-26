@@ -56,7 +56,7 @@ docker compose run --rm orders-migrate status
 docker compose run --rm orders-migrate up
 ```
 
-Crie a próxima versão em `orders/migrations/00002_descricao.sql` com as seções `-- +goose Up` e `-- +goose Down`. Preserve as versões já aplicadas. O comando `docker compose run --rm orders-migrate down` reverte a última versão. **Reverter a versão 1 apaga a tabela e todos os pedidos.** Use um banco descartável para testar a reversão.
+Crie cada nova versão em `orders/migrations/` com o próximo número e as seções `-- +goose Up` e `-- +goose Down`. Preserve as versões já aplicadas. O comando `docker compose run --rm orders-migrate down` reverte a última versão. **Reverter a versão 2 apaga o outbox. Reverter a versão 1 apaga a tabela e todos os pedidos.** Use um banco descartável para testar a reversão.
 
 A primeira versão atende à retirada com pagamento no balcão. `customer_id` é opcional para pedidos de visitantes. Os identificadores externos são UUIDs sem chaves estrangeiras entre serviços. A chave de idempotência é única por restaurante. O pedido começa em `received` e a cozinha confirma com `accepted`. O pagamento é registrado em `paid_at`.
 
@@ -83,15 +83,25 @@ curl -i http://localhost:8080/orders \
   -d '{"restaurant_id":"764aae53-aaf1-439b-a204-958d7f868151","customer_name":"Ana","items":[{"name":"Café","quantity":2,"unit_price_cents":350}]}'
 ```
 
-O primeiro envio retorna HTTP 201 com um identificador gerado pelo banco.
+O primeiro envio retorna HTTP 201 depois que o PostgreSQL confirma a transação que grava o pedido e o evento `order.created.v1` no outbox. Se a gravação do evento falhar, a transação inteira é revertida.
 
 ```json
 {"data":{"id":"56a4cf00-79bd-4df9-914a-2bd57f316052","status":"received","total_cents":700},"metadata":{},"error":null}
 ```
 
-O cliente ainda aguarda a confirmação da cozinha. A operação não cobra nem envia notificações. Enquanto o registro existir, repetir a compra no mesmo restaurante retorna HTTP 200 com o mesmo ID e o estado atual. Alterar dados ou a ordem dos itens com a mesma chave retorna HTTP 409. Outro restaurante pode usar a mesma chave de forma independente.
+O cliente ainda aguarda a confirmação da cozinha. A operação não cobra nem envia notificações. Enquanto o registro existir, repetir a compra no mesmo restaurante retorna HTTP 200 com o mesmo ID e o estado atual, sem gravar outro evento. Alterar dados ou a ordem dos itens com a mesma chave retorna HTTP 409. Outro restaurante pode usar a mesma chave de forma independente.
 
 O endpoint é público e calcula o total com preços enviados pelo cliente. Antes de abrir para vendas reais, valide os preços e a disponibilidade no cardápio e vincule o cliente à identidade autenticada quando aplicável. Consulte o Swagger para limites e erros. O teste de concorrência em `orders/tests/create-order.mjs` grava pedidos e altera estados apenas no ambiente descartável de CI.
+
+### Evento `order.created.v1`
+
+Orders grava a versão 1 em `public.order_outbox` para cada pedido criado a partir da migração 2. Cada evento tem um `id` UUID próprio, `event_type` igual a `order.created.v1` e `occurred_at` igual ao horário de criação do pedido. O `payload` é um instantâneo com `order_id`, `restaurant_id`, `status` inicial `received` e `total_cents` em centavos de real.
+
+```json
+{"order_id":"56a4cf00-79bd-4df9-914a-2bd57f316052","restaurant_id":"764aae53-aaf1-439b-a204-958d7f868151","status":"received","total_cents":700}
+```
+
+O evento fica pendente no PostgreSQL com `published_at` nulo. A entrega a consumidores depende de um publicador, ainda ausente. Pedidos anteriores à migração continuam disponíveis para reenvio idempotente e não geram eventos retroativos.
 
 ## Validar um lote de itens
 

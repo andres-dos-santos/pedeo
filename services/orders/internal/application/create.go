@@ -19,6 +19,7 @@ type Receipt struct {
 }
 
 type Store interface {
+	// CreateOnce commits the order and its creation event together, or returns the current receipt of a matching order.
 	CreateOnce(context.Context, string, domain.Order, int64) (Receipt, error)
 }
 
