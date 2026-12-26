@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	ordershttp "github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/in/http"
+	httpapi "github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/in/http"
 	"github.com/andres-dos-santos/pedeo/services/orders/internal/application"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/swaggest/swgui/v5emb"
@@ -18,13 +18,20 @@ func docsEnabled(environment string) bool {
 	return environment == "development"
 }
 
-func newHandler(environment string) (http.Handler, error) {
+func newHandler(environment string, store application.Store) (http.Handler, error) {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /orders", ordershttp.CreateOrders(application.ValidateOrders))
+	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}))
+	mux.HandleFunc("POST /orders/validate", httpapi.ValidateOrders(application.ValidateOrders))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"service": "orders", "status": "ok"})
+		httpapi.Success(w, http.StatusOK, map[string]string{"service": "orders", "status": "ok"})
+	})
+
+	mux.HandleFunc("/orders", methodNotAllowed("POST"))
+	mux.HandleFunc("/orders/validate", methodNotAllowed("POST"))
+	mux.HandleFunc("/health", methodNotAllowed("GET, HEAD"))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		httpapi.Failure(w, http.StatusNotFound, "not_found", "Route not found.")
 	})
 
 	if docsEnabled(environment) {
@@ -32,12 +39,10 @@ func newHandler(environment string) (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
-
 		data, err := json.Marshal(doc)
 		if err != nil {
 			return nil, err
 		}
-
 		mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write(data)
@@ -46,4 +51,11 @@ func newHandler(environment string) (http.Handler, error) {
 	}
 
 	return mux, nil
+}
+
+func methodNotAllowed(allow string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", allow)
+		httpapi.Failure(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+	}
 }

@@ -1,88 +1,272 @@
 openapi: 3.0.3
 info:
   title: Pedeo Orders
-  version: 0.1.0
-  description: API for the Pedeo Orders service.
+  version: 0.3.0
+  description: API do serviço de pedidos do Pedeo.
 servers:
   - url: /
-    description: Current service instance
+    description: Instância atual
 paths:
+  /health:
+    get:
+      operationId: getOrdersHealth
+      tags: [Operação]
+      summary: Verifica se o serviço de pedidos responde
+      description: Leitura pública sem parâmetros ou efeitos colaterais. Não verifica banco de dados nem filas.
+      security: []
+      responses:
+        '200':
+          description: O processo está respondendo a requisições HTTP.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthResponse' }
+              example:
+                data: { service: orders, status: ok }
+                metadata: {}
+                error: null
   /orders:
     post:
-      operationId: createOrders
-      tags: [Orders]
-      summary: Submit a batch of order items
+      operationId: createOrder
+      tags: [Pedidos]
+      summary: Registra um pedido para retirada com pagamento no balcão
+      description: |
+        Operação pública de desenvolvimento. Não valida identidade, cardápio ou preço.
+        O servidor soma quantidade × preço unitário em centavos de real.
+        O estado received indica registro, sem confirmação da cozinha ou cobrança.
+        Reenvie a mesma chave e os mesmos dados após falha ou timeout. Enquanto o pedido existir,
+        a chave é única no restaurante. A ordem dos itens importa, a ordem das propriedades não.
+        Campos opcionais nulos equivalem à ausência. A repetição retorna o estado atual.
+      security: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          description: Uma chave por tentativa lógica de compra. Use outra chave para outro pedido.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,128}$'
+          example: pickup-42
+      requestBody:
+        required: true
+        description: JSON de até 65536 bytes. Nomes devem conter texto visível.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewOrder' }
+            example:
+              restaurant_id: 764aae53-aaf1-439b-a204-958d7f868151
+              customer_name: Ana
+              items:
+                - { name: Café, quantity: 2, unit_price_cents: 350 }
+      responses:
+        '201':
+          description: Pedido gravado pela primeira vez.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+              example:
+                data: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: received, total_cents: 700 }
+                metadata: {}
+                error: null
+        '200':
+          description: Repetição sem nova gravação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+              example:
+                data: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: accepted, total_cents: 700 }
+                metadata: {}
+                error: null
+        '400':
+          description: Corrija a chave, o JSON ou os campos inválidos.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: invalid_order
+                  message: Invalid order or idempotency key.
+        '409':
+          description: Chave usada com dados diferentes. Recupere os dados originais antes de repetir.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: idempotency_conflict
+                  message: This key was already used for a different order.
+        '413':
+          description: Reduza o corpo para até 65536 bytes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: body_too_large
+                  message: Request body exceeds 65536 bytes.
+        '415':
+          description: Envie Content-Type application/json.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: unsupported_media_type
+                  message: Use application/json.
+        '503':
+          description: Resultado incerto. Repita com a mesma chave e dados.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: order_unavailable
+                  message: Order unavailable. Retry with the same key and payload.
+  /orders/validate:
+    post:
+      operationId: validateOrderItems
+      tags: [Pedidos]
+      summary: Valida um lote de itens
       description: >-
-        Validates each item and returns the batch in request order. The operation is stateless
-        and accepts placeholder product IDs. Every item total must equal quantity multiplied by unit price.
+        Confere os itens e retorna o lote na ordem original sem gravar pedidos.
+        Aceita identificadores de produto fictícios. O total de cada item deve ser igual à quantidade multiplicada pelo preço unitário.
       security: []
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              $ref: '#/components/schemas/OrderItems'
+            schema: { $ref: '#/components/schemas/OrderItems' }
             example: &orderItemsExample
-              - productId: prod-001
-                quantity: 2
-                unitPrice: 12.50
-                total: 25.00
-              - productId: prod-002
-                quantity: 3
-                unitPrice: 0.10
-                total: 0.30
+              - { productId: prod-001, quantity: 2, unitPrice: 12.50, total: 25.00 }
+              - { productId: prod-002, quantity: 3, unitPrice: 0.10, total: 0.30 }
       responses:
         '200':
-          description: All order items passed validation.
+          description: Todos os itens do lote passaram na validação.
           content:
             application/json:
-              schema:
-                $ref: '#/components/schemas/OrderItems'
-              example: *orderItemsExample
+              schema: { $ref: '#/components/schemas/OrderItemsResponse' }
+              example:
+                data: *orderItemsExample
+                metadata: {}
+                error: null
         '400':
-          description: The body is invalid or an item failed validation. Correct the request and resubmit the batch.
+          description: Corrija o corpo ou o item indicado e reenvie o lote. A numeração dos itens começa em 1.
           content:
             application/json:
               schema:
                 type: object
-                required: [error]
                 additionalProperties: false
+                required: [data, metadata, error]
                 properties:
+                  data: { $ref: '#/components/schemas/NullValue' }
+                  metadata: { $ref: '#/components/schemas/EmptyMetadata' }
                   error:
-                    type: string
-                    description: Reason the request failed. Item numbers start at 1.
+                    type: object
+                    additionalProperties: false
+                    required: [code, message]
+                    properties:
+                      code: { type: string, enum: [invalid_order_items] }
+                      message: { type: string, minLength: 1 }
               example:
-                error: 'item 1: total must equal quantity multiplied by unitPrice'
-  /health:
-    get:
-      operationId: getOrdersHealth
-      tags: [Operations]
-      summary: Check Orders service health
-      description: Public endpoint that checks whether the service responds to HTTP requests.
-      security: []
-      responses:
-        '200':
-          description: The service is responding to HTTP requests.
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required: [service, status]
-                properties:
-                  service:
-                    type: string
-                    description: Service identifier.
-                    enum: [orders]
-                  status:
-                    type: string
-                    description: HTTP service status.
-                    enum: [ok]
-              example:
-                service: orders
-                status: ok
+                data: null
+                metadata: {}
+                error:
+                  code: invalid_order_items
+                  message: 'item 1: total must equal quantity multiplied by unitPrice'
 components:
   schemas:
+    EmptyMetadata:
+      type: object
+      additionalProperties: false
+      description: Objeto vazio para operações sem paginação ou outros metadados.
+    NullValue:
+      type: object
+      nullable: true
+      enum: [null]
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data:
+          type: object
+          required: [service, status]
+          additionalProperties: false
+          properties:
+            service: { type: string, enum: [orders] }
+            status: { type: string, enum: [ok] }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error: { $ref: '#/components/schemas/NullValue' }
+    OrderResponse:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data: { $ref: '#/components/schemas/Receipt' }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error: { $ref: '#/components/schemas/NullValue' }
+    OrderError:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data: { $ref: '#/components/schemas/NullValue' }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [invalid_order, idempotency_conflict, body_too_large, unsupported_media_type, order_unavailable]
+            message: { type: string, minLength: 1 }
+    NewOrder:
+      type: object
+      additionalProperties: false
+      required: [restaurant_id, customer_name, items]
+      properties:
+        restaurant_id: { type: string, format: uuid }
+        customer_id: { type: string, format: uuid, nullable: true, description: Identificador opcional informado pelo cliente. }
+        customer_name: { type: string, minLength: 1, maxLength: 120 }
+        notes: { type: string, nullable: true, maxLength: 1000 }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, quantity, unit_price_cents]
+            properties:
+              name: { type: string, minLength: 1, maxLength: 160 }
+              quantity: { type: integer, minimum: 1, maximum: 1000 }
+              unit_price_cents: { type: integer, minimum: 0, maximum: 100000000, description: Valor unitário em centavos de real. }
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [id, status, total_cents]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [received, accepted, preparing, ready, completed, rejected, cancelled] }
+        total_cents: { type: integer, format: int64, minimum: 0, description: Total em centavos de real. }
+    OrderItemsResponse:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data: { $ref: '#/components/schemas/OrderItems' }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error: { $ref: '#/components/schemas/NullValue' }
     OrderItems:
       type: array
       minItems: 1
@@ -95,24 +279,24 @@ components:
             type: string
             minLength: 1
             pattern: '\S'
-            description: Non-blank placeholder product identifier.
+            description: Identificador de produto com pelo menos um caractere visível.
           quantity:
             type: integer
             format: int64
             minimum: 1
-            description: Number of units ordered.
+            description: Número de unidades.
           unitPrice:
             allOf:
               - $ref: '#/components/schemas/OrderAmount'
-            description: Price per unit.
+            description: Preço por unidade.
           total:
             allOf:
               - $ref: '#/components/schemas/OrderAmount'
-            description: Item total, equal to quantity multiplied by unit price.
+            description: Total do item, igual à quantidade multiplicada pelo preço unitário.
     OrderAmount:
       type: number
       minimum: 0
       multipleOf: 0.01
       description: >-
-        Amount in currency units with up to two decimal places. An amount may use up to 64 characters
-        in JSON, with an exponent between -64 and 64 if present.
+        Valor em unidades monetárias com até duas casas decimais. O número pode ter até 64 caracteres
+        no JSON. Se houver expoente, deve estar entre -64 e 64.

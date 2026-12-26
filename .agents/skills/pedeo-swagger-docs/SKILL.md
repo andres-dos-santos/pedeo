@@ -15,6 +15,12 @@ Ao implementar ou alterar uma rota, atualize o contrato no mesmo trabalho. Em re
 4. Em Go, preserve o gerador existente quando compatível. Sem gerador, mantenha o contrato em `docs/openapi.yaml` dentro de orders, valide-o contra os handlers e inclua os recursos necessários no build. Na imagem scratch, prefira incorporar os arquivos no binário. Mantenha detalhes de Swagger fora do domínio e dos casos de uso.
 5. Ao implementar a interface, prefira `/docs` e `/openapi.json` em desenvolvimento, salvo convenção existente. Confira o caminho real do JSON carregado pela UI. Não publique documentação interna em produção sem autorização. Evite incluir a própria UI e seus arquivos estáticos no inventário de operações de negócio.
 
+## Resposta HTTP padrão do Pedeo
+
+Todas as rotas da API de todos os microserviços, incluindo `GET /health` e `POST /orders`, devem retornar exatamente `{ data, metadata, error }` em toda resposta JSON de sucesso ou erro. Nunca omita uma chave. Em sucesso, coloque o resultado em `data` e use `error: null`. Em falha, use `data: null` e coloque os detalhes da falha em `error`. Reserve `metadata` para paginação e outros metadados. Use `metadata: {}` quando não houver metadados, inclusive na criação de pedidos.
+
+No OpenAPI, declare as três propriedades como obrigatórias e use `additionalProperties: false` na raiz. Documente os tipos e valores nulos por status. Atualize exemplos e testes junto com os handlers.
+
 ## Documente cada operação
 
 - Identifique serviço, versão da API, servidores por ambiente e finalidade. Defina tag, `operationId` único no documento, resumo orientado à ação e descrição das regras, permissões, pré-condições e efeitos observáveis.
@@ -35,7 +41,7 @@ curl -i http://127.0.0.1:8080/health
 Exemplo de corpo para HTTP 200 com application/json:
 
 ```json
-{"service":"orders","status":"ok"}
+{"data":{"service":"orders","status":"ok"},"metadata":{},"error":null}
 ```
 
 Explique que a resposta indica que o processo atende HTTP. Só afirme que banco ou fila estão disponíveis se o endpoint verificar essas dependências. Adapte o campo service e a porta para os outros serviços.

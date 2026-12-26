@@ -1,7 +1,7 @@
 @baseUrl = http://127.0.0.1:8080
 
-### Submit a batch of order items
-POST {{baseUrl}}/orders
+### Validar um lote de itens
+POST {{baseUrl}}/orders/validate
 Content-Type: application/json
 Accept: application/json
 

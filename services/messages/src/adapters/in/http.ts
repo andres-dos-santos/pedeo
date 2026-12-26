@@ -2,6 +2,14 @@ import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import Fastify from 'fastify'
 
+function success<T>(data: T) {
+  return { data, metadata: {}, error: null }
+}
+
+function failure(code: string, message: string) {
+  return { data: null, metadata: {}, error: { code, message } }
+}
+
 export function docsEnabled(environment?: string) {
   return environment === 'development'
 }
@@ -9,24 +17,36 @@ export function docsEnabled(environment?: string) {
 export async function buildApp(environment?: string, logger = false) {
   const app = Fastify({ logger })
 
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(404).send(failure('not_found', 'Route not found.'))
+  )
+  app.setErrorHandler((error, _request, reply) => {
+    const status =
+      error instanceof Error && 'statusCode' in error && typeof error.statusCode === 'number'
+        ? error.statusCode
+        : 500
+    if (status >= 400 && status < 500) {
+      return reply.code(status).send(failure('invalid_request', 'Invalid request.'))
+    }
+    return reply.code(500).send(failure('internal_error', 'Internal server error.'))
+  })
+
   if (docsEnabled(environment)) {
     await app.register(swagger, {
       openapi: {
         openapi: '3.0.3',
         info: {
           title: 'Pedeo Messages',
-          version: '0.1.0',
+          version: '0.2.0',
           description: 'API do serviço de mensagens do Pedeo.'
         },
         servers: [{ url: '/', description: 'Instância atual' }]
       }
     })
-
     await app.register(swaggerUI, {
       routePrefix: '/docs',
       uiConfig: { validatorUrl: null }
     })
-
     app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger())
   }
 
@@ -45,21 +65,34 @@ export async function buildApp(environment?: string, logger = false) {
             description: 'O processo está respondendo a requisições HTTP.',
             type: 'object',
             additionalProperties: false,
-            required: ['service', 'status'],
+            required: ['data', 'metadata', 'error'],
             properties: {
-              service: {
-                type: 'string',
-                description: 'Identificador do serviço.',
-                enum: ['messages']
+              metadata: {
+                type: 'object',
+                additionalProperties: false,
+                description: 'Sem paginação nesta operação.'
               },
-              status: { type: 'string', description: 'Estado do processo HTTP.', enum: ['ok'] }
+              error: { type: 'object', nullable: true, enum: [null] },
+              data: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['service', 'status'],
+                properties: {
+                  service: {
+                    type: 'string',
+                    description: 'Identificador do serviço.',
+                    enum: ['messages']
+                  },
+                  status: { type: 'string', description: 'Estado do processo HTTP.', enum: ['ok'] }
+                }
+              }
             },
-            example: { service: 'messages', status: 'ok' }
+            example: success({ service: 'messages', status: 'ok' })
           }
         }
       }
     },
-    async () => ({ service: 'messages', status: 'ok' })
+    async () => success({ service: 'messages', status: 'ok' })
   )
 
   return app

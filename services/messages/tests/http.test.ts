@@ -51,9 +51,25 @@ test('Swagger UI and the public contract describe the actual health response', a
   assert.match(health.headers['content-type'] ?? '', /^application\/json/)
 
   const body = health.json()
-  assert.deepEqual(body, { service: 'messages', status: 'ok' })
+  assert.deepEqual(body, { data: { service: 'messages', status: 'ok' }, metadata: {}, error: null })
   assert.deepEqual(body, media.schema.example)
 
   const validate = new Ajv().addKeyword('example').compile(media.schema)
   assert.ok(validate(body), JSON.stringify(validate.errors))
+  assert.equal(validate(body.data), false)
+  assert.equal(validate({ ...body, metadata: null }), false)
+  assert.equal(validate({ ...body, error: {} }), false)
+  assert.equal(validate({ ...body, extra: true }), false)
+})
+
+test('unknown routes return a JSON error envelope', async (t) => {
+  const app = await buildApp('production')
+  t.after(() => app.close())
+  const response = await app.inject('/unknown')
+  assert.equal(response.statusCode, 404)
+  assert.deepEqual(response.json(), {
+    data: null,
+    metadata: {},
+    error: { code: 'not_found', message: 'Route not found.' }
+  })
 })

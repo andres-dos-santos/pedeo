@@ -3,10 +3,11 @@
 Execute os comandos deste guia no diretório `services`. Para iniciar com recarga automática e Swagger UI, use Docker Compose.
 
 ```sh
-docker compose up --build --renew-anon-volumes
+sh postgres/setup.sh
+docker compose up --build
 ```
 
-A opção `--renew-anon-volumes` recria os volumes anônimos de dependências Node na atualização. No Compose atual eles contêm apenas `node_modules`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
+As dependências Node ficam na imagem. Após alterar dependências, execute novamente `docker compose up --build`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
 
 | Serviço | Swagger UI | OpenAPI 3.0.3 | Saúde |
 | --- | --- | --- | --- |
@@ -16,38 +17,114 @@ A opção `--renew-anon-volumes` recria os volumes anônimos de dependências No
 
 O Compose define `APP_ENV=development` e restringe as portas ao computador local. Qualquer outro valor ou a ausência da variável desativa a documentação. Cada processo usa `PORT` com valor padrão 8080. Fora do Docker, escolha portas diferentes ao executar os serviços em paralelo.
 
-## Consultar a saúde
+## PostgreSQL local
 
-Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
+O script usa OpenSSL para gerar senhas aleatórias em `.env` e preserva arquivos existentes. Se você já tem esse arquivo, defina quatro senhas distintas em `POSTGRES_PASSWORD`, `ORDERS_PASSWORD`, `MESSAGES_PASSWORD` e `USERS_PASSWORD`.
+
+| Serviço | Banco | Usuário |
+| --- | --- | --- |
+| Orders | pedeo_orders | orders_app |
+| Messages | pedeo_messages | messages_app |
+| Users | pedeo_users | users_app |
+
+O Compose fornece `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` e `PGPASSWORD` a cada API. O PostgreSQL fica na rede interna em `postgres:5432`. Para abrir o banco de pedidos pelo terminal, execute
 
 ```sh
-curl -i http://localhost:8080/health
-# {"service":"orders","status":"ok"}
-curl -i http://localhost:8081/health
-# {"service":"messages","status":"ok"}
-curl -i http://localhost:8082/health
-# {"service":"users","status":"ok"}
+docker compose exec postgres sh -c 'PGPASSWORD="$ORDERS_PASSWORD" psql -h postgres -U orders_app -d pedeo_orders'
 ```
 
-O campo `service` identifica o processo e `status` vale `ok`. Se a interface retornar 404, confira `APP_ENV` e a porta. Se a conexão for recusada, consulte `docker compose logs` e aguarde a inicialização.
+O volume `postgres_data` permanece após `docker compose down`. **O comando `docker compose down -v` apaga os dados locais.** Guarde o arquivo `.env`. O PostgreSQL executa `postgres/init.sql` apenas ao inicializar um volume vazio. Para trocar uma senha existente, altere a função no banco com `\password nome_do_usuario` no psql como administrador, atualize o arquivo e recrie os contêineres.
 
-## Submit order items
+### Conexões das APIs
 
-Send a non-empty JSON array to `POST /orders`. Use a placeholder string for `productId`, a positive integer for `quantity`, and decimal amounts in currency units for `unitPrice` and `total`.
+Cada processo abre um pool de até 10 conexões e verifica o acesso ao banco antes de aceitar requisições. Se a configuração estiver incompleta ou a conexão falhar, corrija a configuração e reinicie o serviço. A verificação usa um limite de 5 segundos para conexão. As conexões ociosas expiram após 30 segundos. Ao receber `SIGTERM` ou `SIGINT`, a API encerra o servidor HTTP e fecha o pool.
+
+O Compose local usa `PGSSLMODE=disable` na rede interna de desenvolvimento. Fora do Compose, forneça as cinco variáveis de conexão listadas acima e configure TLS para o ambiente de destino. A rota `GET /health` continua verificando apenas o processo HTTP. Para inspecionar as sessões logo após a inicialização, execute
+
+```sh
+docker compose exec postgres psql -U postgres -c "SELECT datname, usename, state FROM pg_stat_activity WHERE usename IN ('orders_app', 'messages_app', 'users_app')"
+```
+
+### Migrações de Orders
+
+O Compose aguarda o PostgreSQL, executa o Goose com o usuário `orders_app` e só inicia Orders se a migração terminar com sucesso. O contêiner `orders-migrate` encerra com código zero após aplicar as versões pendentes em `pedeo_orders`. O histórico fica em `goose_db_version`. Isso também funciona em volumes existentes.
+
+Para consultar as versões ou aplicar novas migrações com o banco em execução, use
+
+```sh
+docker compose run --rm orders-migrate status
+docker compose run --rm orders-migrate up
+```
+
+Crie a próxima versão em `orders/migrations/00002_descricao.sql` com as seções `-- +goose Up` e `-- +goose Down`. Preserve as versões já aplicadas. O comando `docker compose run --rm orders-migrate down` reverte a última versão. **Reverter a versão 1 apaga a tabela e todos os pedidos.** Use um banco descartável para testar a reversão.
+
+A primeira versão atende à retirada com pagamento no balcão. `customer_id` é opcional para pedidos de visitantes. Os identificadores externos são UUIDs sem chaves estrangeiras entre serviços. A chave de idempotência é única por restaurante. O pedido começa em `received` e a cozinha confirma com `accepted`. O pagamento é registrado em `paid_at`.
+
+O total em `total_cents` usa centavos de real. O campo `items` guarda uma cópia dos itens no momento do pedido, por exemplo `[{"name":"Café","quantity":1,"unit_price_cents":350}]`. O banco exige uma lista não vazia. A validação de cada item, do total calculado e das transições de estado cabe à aplicação.
+
+## Formato das respostas
+
+**Mudança incompatível para clientes existentes.** Em todas as APIs, leia o resultado em `data` e o código de falha em `error.code`. Os códigos HTTP permanecem iguais. O campo `metadata` contém paginação e outros metadados quando disponíveis. As rotas atuais retornam `{}` nesse campo. O Swagger UI e os documentos OpenAPI preservam seus formatos próprios.
+
+Por exemplo, repetir uma chave com dados diferentes gera HTTP 409.
+
+```json
+{"data":null,"metadata":{},"error":{"code":"idempotency_conflict","message":"This key was already used for a different order."}}
+```
+
+## Criar um pedido para retirada
+
+Use uma chave nova por compra. Em caso de timeout ou falha, repita a mesma chave com os mesmos dados.
 
 ```sh
 curl -i http://localhost:8080/orders \
   -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: pickup-42' \
+  -d '{"restaurant_id":"764aae53-aaf1-439b-a204-958d7f868151","customer_name":"Ana","items":[{"name":"Café","quantity":2,"unit_price_cents":350}]}'
+```
+
+O primeiro envio retorna HTTP 201 com um identificador gerado pelo banco.
+
+```json
+{"data":{"id":"56a4cf00-79bd-4df9-914a-2bd57f316052","status":"received","total_cents":700},"metadata":{},"error":null}
+```
+
+O cliente ainda aguarda a confirmação da cozinha. A operação não cobra nem envia notificações. Enquanto o registro existir, repetir a compra no mesmo restaurante retorna HTTP 200 com o mesmo ID e o estado atual. Alterar dados ou a ordem dos itens com a mesma chave retorna HTTP 409. Outro restaurante pode usar a mesma chave de forma independente.
+
+O endpoint é público e calcula o total com preços enviados pelo cliente. Antes de abrir para vendas reais, valide os preços e a disponibilidade no cardápio e vincule o cliente à identidade autenticada quando aplicável. Consulte o Swagger para limites e erros. O teste de concorrência em `orders/tests/create-order.mjs` grava pedidos e altera estados apenas no ambiente descartável de CI.
+
+## Validar um lote de itens
+
+Envie uma lista JSON não vazia para `POST /orders/validate`. Use um identificador em `productId`, um inteiro positivo em `quantity` e valores em unidades monetárias em `unitPrice` e `total`.
+
+```sh
+curl -i http://localhost:8080/orders/validate \
+  -H 'Content-Type: application/json' \
   -d '[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}]'
 ```
 
-A valid batch returns HTTP `200 OK` and the submitted items in the same order.
+A validação retorna HTTP 200 com os itens na ordem original e dispensa gravação no banco.
 
 ```json
-[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}]
+{"data":[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}],"metadata":{},"error":null}
 ```
 
-The endpoint is stateless. If an item total differs from `quantity × unitPrice`, the response is HTTP `400 Bad Request` with an `error` message identifying the item.
+Se um total diferir de quantidade × preço unitário, a rota retorna HTTP 400 com o código `invalid_order_items` e identifica o item em `error.message`.
+
+## Consultar a saúde
+
+Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A consulta de saúde é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
+
+```sh
+curl -i http://localhost:8080/health
+# {"data":{"service":"orders","status":"ok"},"metadata":{},"error":null}
+curl -i http://localhost:8081/health
+# {"data":{"service":"messages","status":"ok"},"metadata":{},"error":null}
+curl -i http://localhost:8082/health
+# {"data":{"service":"users","status":"ok"},"metadata":{},"error":null}
+```
+
+O campo `data.service` identifica o processo e `data.status` vale `ok`. Se a interface retornar 404, confira `APP_ENV` e a porta. Se a conexão for recusada, consulte `docker compose logs` e aguarde a inicialização.
 
 ## Manter os contratos
 
