@@ -3,6 +3,7 @@
 Execute os comandos deste guia no diretório `services`. Para iniciar com recarga automática e Swagger UI, use Docker Compose.
 
 ```sh
+sh postgres/setup.sh
 docker compose up --build --renew-anon-volumes
 ```
 
@@ -15,6 +16,24 @@ A opção `--renew-anon-volumes` recria os volumes anônimos de dependências No
 | Users | [Interface](http://localhost:8082/docs/) | [JSON](http://localhost:8082/openapi.json) | [GET /health](http://localhost:8082/health) |
 
 O Compose define `APP_ENV=development` e restringe as portas ao computador local. Qualquer outro valor ou a ausência da variável desativa a documentação. Cada processo usa `PORT` com valor padrão 8080. Fora do Docker, escolha portas diferentes ao executar os serviços em paralelo.
+
+## PostgreSQL local
+
+O script usa OpenSSL para gerar senhas aleatórias em `.env` e preserva arquivos existentes. Se você já tem esse arquivo, defina quatro senhas distintas em `POSTGRES_PASSWORD`, `ORDERS_PASSWORD`, `MESSAGES_PASSWORD` e `USERS_PASSWORD`.
+
+| Serviço | Banco | Usuário |
+| --- | --- | --- |
+| Orders | pedeo_orders | orders_app |
+| Messages | pedeo_messages | messages_app |
+| Users | pedeo_users | users_app |
+
+O Compose fornece `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` e `PGPASSWORD` a cada API. O PostgreSQL fica na rede interna em `postgres:5432`. Para abrir o banco de pedidos pelo terminal, execute
+
+```sh
+docker compose exec postgres sh -c 'PGPASSWORD="$ORDERS_PASSWORD" psql -h postgres -U orders_app -d pedeo_orders'
+```
+
+O volume `postgres_data` permanece após `docker compose down`. **O comando `docker compose down -v` apaga os dados locais.** Guarde o arquivo `.env`. O PostgreSQL executa `postgres/init.sql` apenas ao inicializar um volume vazio. Para trocar uma senha existente, altere a função no banco com `\password nome_do_usuario` no psql como administrador, atualize o arquivo e recrie os contêineres.
 
 ## Consultar a saúde
 

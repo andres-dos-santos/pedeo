@@ -1,23 +1,56 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run sh postgres/setup.sh first}
+      ORDERS_PASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
+      MESSAGES_PASSWORD: ${MESSAGES_PASSWORD:?Run sh postgres/setup.sh first}
+      USERS_PASSWORD: ${USERS_PASSWORD:?Run sh postgres/setup.sh first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
   orders:
+    depends_on:
+      postgres:
+        condition: service_healthy
     build:
       context: ./orders
       target: dev
     init: true
     environment:
       APP_ENV: development
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: pedeo_orders
+      PGUSER: orders_app
+      PGPASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
       - ./orders:/app/src:ro
     ports:
       - "127.0.0.1:8080:8080"
 
   messages:
+    depends_on:
+      postgres:
+        condition: service_healthy
     build:
       context: ./messages
       target: dev
     init: true
     environment:
       APP_ENV: development
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: pedeo_messages
+      PGUSER: messages_app
+      PGPASSWORD: ${MESSAGES_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
       - ./messages:/app:ro
       - /app/node_modules
@@ -25,14 +58,25 @@ services:
       - "127.0.0.1:8081:8080"
 
   users:
+    depends_on:
+      postgres:
+        condition: service_healthy
     build:
       context: ./users
       target: dev
     init: true
     environment:
       APP_ENV: development
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: pedeo_users
+      PGUSER: users_app
+      PGPASSWORD: ${USERS_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
       - ./users:/app:ro
       - /app/node_modules
     ports:
       - "127.0.0.1:8082:8080"
+
+volumes:
+  postgres_data:
