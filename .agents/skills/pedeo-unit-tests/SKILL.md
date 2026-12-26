@@ -23,6 +23,12 @@ Use estes exemplos apenas quando o contrato do recurso os previr.
 
 Evite criar testes sem comportamento observável para getters triviais, configuração, registro de rotas ou respostas constantes de saúde. Verifique o contrato HTTP de `/health` com um teste de integração quando necessário. Não crie funcionalidades apenas para exercitar os exemplos.
 
+## Resposta HTTP padrão do Pedeo
+
+Todas as rotas da API de todos os microserviços, incluindo `GET /health` e `POST /orders`, devem retornar exatamente `{ data, metadata, error }` em toda resposta JSON de sucesso ou erro. Nunca omita uma chave. Em sucesso, coloque o resultado em `data` e use `error: null`. Em falha, use `data: null` e coloque os detalhes da falha em `error`. Reserve `metadata` para paginação e outros metadados. Use `metadata: {}` quando não houver metadados, inclusive na criação de pedidos.
+
+Nos testes de contrato HTTP, confira as três chaves exatas, os valores nulos e o status em sucesso, repetição e erro. Verifique a paginação dentro de `metadata` quando aplicável e `{}` nas respostas sem metadados.
+
 ## Escreva os testes
 
 1. Para cada regra crítica, cubra o caminho válido e as rejeições relevantes. Inclua valores de fronteira e falhas de dependências quando mudarem o resultado. Para bugs, reproduza a regressão em um teste que falha antes da correção e passa depois.

@@ -21,13 +21,19 @@ Use `services/orders/internal/` em Go e `services/{messages,users}/src/` em Type
 
 Mantenha o núcleo independente de HTTP, Fastify, banco, fila, variáveis de ambiente e formatos de transporte. Use tipos próprios no núcleo. Declare cada interface perto do caso de uso consumidor. Injete implementações por construtor ou função. Evite dependências diretas entre adaptadores e interfaces sem consumidor.
 
+## Resposta HTTP padrão do Pedeo
+
+Todas as rotas da API de todos os microserviços, incluindo `GET /health` e `POST /orders`, devem retornar exatamente `{ data, metadata, error }` em toda resposta JSON de sucesso ou erro. Nunca omita uma chave. Em sucesso, coloque o resultado em `data` e use `error: null`. Em falha, use `data: null` e coloque os detalhes da falha em `error`. Reserve `metadata` para paginação e outros metadados. Use `metadata: {}` quando não houver metadados, inclusive na criação de pedidos.
+
+Monte o envelope no adaptador HTTP, inclusive para erros de validação do framework e rotas de saúde. Preserve os códigos HTTP e mantenha o domínio e os casos de uso independentes desse formato.
+
 ## Implementação
 
 1. Defina a regra e os cenários observáveis. Preserve contratos externos salvo mudança solicitada.
 2. Modele invariantes no domínio. Coordene operações e limites de transação na aplicação. Se houver I/O, defina a menor porta necessária e implemente-a no adaptador de saída.
 3. No adaptador de entrada, valide o formato, converta para uma entrada simples, invoque o caso de uso e traduza o resultado para o protocolo. Mantenha regras de negócio fora do handler. Uma rota puramente operacional como `GET /health` pode responder diretamente, sem criar entidades ou casos de uso artificiais.
 4. Conecte as dependências na raiz. Em Go, use interfaces pequenas e propague `context.Context` nas operações de I/O. Em TypeScript, mantenha strict, use `import type` para tipos e preserve a compatibilidade entre execução direta de TypeScript no desenvolvimento e JavaScript compilado em produção.
-5. Ao criar subpastas, confira os caminhos de COPY nos Dockerfiles, a inclusão dos arquivos no tsconfig e o hot reload. Preserve as portas e o contrato de saúde dos serviços existentes.
+5. Ao criar subpastas, confira os caminhos de COPY nos Dockerfiles, a inclusão dos arquivos no tsconfig e o hot reload. Preserve as portas e o significado do sinal de saúde dentro de `data`.
 
 ## Exemplo de revisão
 
