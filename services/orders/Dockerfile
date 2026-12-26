@@ -7,6 +7,7 @@ FROM golang:1-alpine AS build
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download
+COPY internal ./internal
 COPY main.go http.go ./
 COPY docs ./docs
 RUN CGO_ENABLED=0 go build -o /orders .

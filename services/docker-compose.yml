@@ -27,6 +27,7 @@ services:
     environment:
       APP_ENV: development
       PGHOST: postgres
+      PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_orders
       PGUSER: orders_app
@@ -47,6 +48,7 @@ services:
     environment:
       APP_ENV: development
       PGHOST: postgres
+      PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_messages
       PGUSER: messages_app
@@ -68,6 +70,7 @@ services:
     environment:
       APP_ENV: development
       PGHOST: postgres
+      PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_users
       PGUSER: users_app

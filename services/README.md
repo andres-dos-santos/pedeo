@@ -35,6 +35,16 @@ docker compose exec postgres sh -c 'PGPASSWORD="$ORDERS_PASSWORD" psql -h postgr
 
 O volume `postgres_data` permanece após `docker compose down`. **O comando `docker compose down -v` apaga os dados locais.** Guarde o arquivo `.env`. O PostgreSQL executa `postgres/init.sql` apenas ao inicializar um volume vazio. Para trocar uma senha existente, altere a função no banco com `\password nome_do_usuario` no psql como administrador, atualize o arquivo e recrie os contêineres.
 
+### Conexões das APIs
+
+Cada processo abre um pool de até 10 conexões e verifica o acesso ao banco antes de aceitar requisições. Se a configuração estiver incompleta ou a conexão falhar, corrija a configuração e reinicie o serviço. A verificação usa um limite de 5 segundos para conexão. As conexões ociosas expiram após 30 segundos. Ao receber `SIGTERM` ou `SIGINT`, a API encerra o servidor HTTP e fecha o pool.
+
+O Compose local usa `PGSSLMODE=disable` na rede interna de desenvolvimento. Fora do Compose, forneça as cinco variáveis de conexão listadas acima e configure TLS para o ambiente de destino. A rota `GET /health` continua verificando apenas o processo HTTP. Para inspecionar as sessões logo após a inicialização, execute
+
+```sh
+docker compose exec postgres psql -U postgres -c "SELECT datname, usename, state FROM pg_stat_activity WHERE usename IN ('orders_app', 'messages_app', 'users_app')"
+```
+
 ## Consultar a saúde
 
 Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A única operação de aplicação atual é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
