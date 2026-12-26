@@ -74,6 +74,8 @@ Por exemplo, repetir uma chave com dados diferentes gera HTTP 409.
 
 ## Criar um pedido para retirada
 
+**Mudança em Orders 0.4.0.** `POST /orders/validate` agora retorna HTTP 404. Para criar um pedido, envie os itens diretamente a `POST /orders`, que valida a entrada e calcula o total.
+
 Use uma chave nova por compra. Em caso de timeout ou falha, repita a mesma chave com os mesmos dados.
 
 ```sh
@@ -102,24 +104,6 @@ Orders grava a versão 1 em `public.order_outbox` para cada pedido criado a part
 ```
 
 O evento fica pendente no PostgreSQL com `published_at` nulo. A entrega a consumidores depende de um publicador, ainda ausente. Pedidos anteriores à migração continuam disponíveis para reenvio idempotente e não geram eventos retroativos.
-
-## Validar um lote de itens
-
-Envie uma lista JSON não vazia para `POST /orders/validate`. Use um identificador em `productId`, um inteiro positivo em `quantity` e valores em unidades monetárias em `unitPrice` e `total`.
-
-```sh
-curl -i http://localhost:8080/orders/validate \
-  -H 'Content-Type: application/json' \
-  -d '[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}]'
-```
-
-A validação retorna HTTP 200 com os itens na ordem original e dispensa gravação no banco.
-
-```json
-{"data":[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}],"metadata":{},"error":null}
-```
-
-Se um total diferir de quantidade × preço unitário, a rota retorna HTTP 400 com o código `invalid_order_items` e identifica o item em `error.message`.
 
 ## Consultar a saúde
 

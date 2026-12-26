@@ -22,13 +22,11 @@ func newHandler(environment string, store application.Store) (http.Handler, erro
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}))
-	mux.HandleFunc("POST /orders/validate", httpapi.ValidateOrders(application.ValidateOrders))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		httpapi.Success(w, http.StatusOK, map[string]string{"service": "orders", "status": "ok"})
 	})
 
 	mux.HandleFunc("/orders", methodNotAllowed("POST"))
-	mux.HandleFunc("/orders/validate", methodNotAllowed("POST"))
 	mux.HandleFunc("/health", methodNotAllowed("GET, HEAD"))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		httpapi.Failure(w, http.StatusNotFound, "not_found", "Route not found.")
