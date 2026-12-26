@@ -11,7 +11,10 @@ import (
 	"github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/out/postgres"
 )
 
-const pollInterval = time.Second
+const (
+	pollInterval  = time.Second
+	eventLogLimit = 10
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -27,11 +30,11 @@ func main() {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	log.Printf("Polling order_outbox every %s", pollInterval)
-	poll(ctx, ticker.C, outbox.HasPending, log.Default())
+	log.Printf("Polling order_outbox every %s (up to %d pending events per poll)", pollInterval, eventLogLimit)
+	poll(ctx, ticker.C, outbox.PendingEvents, log.Default())
 }
 
-func poll(ctx context.Context, ticks <-chan time.Time, check func(context.Context) (bool, error), logger *log.Logger) {
+func poll(ctx context.Context, ticks <-chan time.Time, readEvents func(context.Context, int) ([]postgres.OutboxEvent, error), logger *log.Logger) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -43,7 +46,7 @@ func poll(ctx context.Context, ticks <-chan time.Time, check func(context.Contex
 		}
 
 		queryCtx, cancel := context.WithTimeout(ctx, pollInterval)
-		pending, err := check(queryCtx)
+		events, err := readEvents(queryCtx, eventLogLimit)
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -52,6 +55,14 @@ func poll(ctx context.Context, ticks <-chan time.Time, check func(context.Contex
 			logger.Printf("Outbox poll failed: %v", err)
 			continue
 		}
-		logger.Printf("Outbox pending=%t", pending)
+		if len(events) == 0 {
+			logger.Print("Outbox pending=false")
+			continue
+		}
+
+		for _, event := range events {
+			logger.Printf("Outbox pending=true event_id=%s order_id=%s event_type=%q occurred_at=%s payload=%s",
+				event.ID, event.OrderID, event.EventType, event.OccurredAt.UTC().Format(time.RFC3339Nano), event.Payload)
+		}
 	}
 }
