@@ -29,7 +29,7 @@ func TestPoll(t *testing.T) {
 		return calls == 3 || calls == 4, nil
 	}
 	poll(context.Background(), ticks, check, log.New(&output, "", 0))
-	want := "Outbox pending=false\nOutbox poll failed: database unavailable\nOutbox pending=true\nOutbox pending=false\n"
+	want := "Outbox pending=false\nOutbox poll failed: database unavailable\nOutbox pending=true\nOutbox pending=true\nOutbox pending=false\n"
 	if calls != 5 || output.String() != want {
 		t.Fatalf("calls=%d log=%q", calls, output.String())
 	}

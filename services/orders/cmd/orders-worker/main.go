@@ -32,7 +32,6 @@ func main() {
 }
 
 func poll(ctx context.Context, ticks <-chan time.Time, check func(context.Context) (bool, error), logger *log.Logger) {
-	var known, previous bool
 	for {
 		select {
 		case <-ctx.Done():
@@ -51,12 +50,8 @@ func poll(ctx context.Context, ticks <-chan time.Time, check func(context.Contex
 		}
 		if err != nil {
 			logger.Printf("Outbox poll failed: %v", err)
-			known = false
 			continue
 		}
-		if !known || pending != previous {
-			logger.Printf("Outbox pending=%t", pending)
-			known, previous = true, pending
-		}
+		logger.Printf("Outbox pending=%t", pending)
 	}
 }
