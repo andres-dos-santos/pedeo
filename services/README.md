@@ -45,6 +45,23 @@ O Compose local usa `PGSSLMODE=disable` na rede interna de desenvolvimento. Fora
 docker compose exec postgres psql -U postgres -c "SELECT datname, usename, state FROM pg_stat_activity WHERE usename IN ('orders_app', 'messages_app', 'users_app')"
 ```
 
+### Migrações de Orders
+
+O Compose aguarda o PostgreSQL, executa o Goose com o usuário `orders_app` e só inicia Orders se a migração terminar com sucesso. O contêiner `orders-migrate` encerra com código zero após aplicar as versões pendentes em `pedeo_orders`. O histórico fica em `goose_db_version`. Isso também funciona em volumes existentes.
+
+Para consultar as versões ou aplicar novas migrações com o banco em execução, use
+
+```sh
+docker compose run --rm orders-migrate status
+docker compose run --rm orders-migrate up
+```
+
+Crie a próxima versão em `orders/migrations/00002_descricao.sql` com as seções `-- +goose Up` e `-- +goose Down`. Preserve as versões já aplicadas. O comando `docker compose run --rm orders-migrate down` reverte a última versão. **Reverter a versão 1 apaga a tabela e todos os pedidos.** Use um banco descartável para testar a reversão.
+
+A primeira versão atende à retirada com pagamento no balcão. `customer_id` é opcional para pedidos de visitantes. Os identificadores externos são UUIDs sem chaves estrangeiras entre serviços. A chave de idempotência é única por restaurante. O pedido começa em `received` e a cozinha confirma com `accepted`. O pagamento é registrado em `paid_at`.
+
+O total em `total_cents` usa centavos de real. O campo `items` guarda uma cópia dos itens no momento do pedido, por exemplo `[{"name":"Café","quantity":1,"unit_price_cents":350}]`. O banco exige uma lista não vazia. A validação de cada item, do total calculado e das transições de estado cabe à aplicação.
+
 ## Consultar a saúde
 
 Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A única operação de aplicação atual é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.

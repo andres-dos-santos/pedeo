@@ -49,6 +49,25 @@ jobs:
           for service in orders messages users; do
             test "$(query "$service" "$service" 'SELECT id FROM probe')" = 42
           done
+      - name: Test Orders migrations on the disposable database
+        working-directory: services
+        run: |
+          docker compose build orders-migrate
+          migrate() {
+            docker compose run --rm --no-deps orders-migrate "$@"
+          }
+          sql() {
+            docker compose exec -T postgres sh -c 'PGPASSWORD="$ORDERS_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U orders_app -d pedeo_orders'
+          }
+          migrate up-to 1
+          migrate up-to 1
+          sql < orders/tests/migrations.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.orders') IS NULL")" = t
+          migrate up
+          migrate up
+          migrate status
+          sql < orders/tests/migrations.sql
       - name: Verify service connections using production builds
         working-directory: services
         run: |

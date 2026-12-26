@@ -16,8 +16,27 @@ services:
       retries: 20
       start_period: 5s
 
+  orders-migrate:
+    build:
+      context: ./orders
+      target: migrations
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment: &orders-db
+      PGHOST: postgres
+      PGSSLMODE: disable
+      PGPORT: "5432"
+      PGDATABASE: pedeo_orders
+      PGUSER: orders_app
+      PGPASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
+    volumes:
+      - ./orders/migrations:/migrations:ro
+
   orders:
     depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
     build:
@@ -26,12 +45,7 @@ services:
     init: true
     environment:
       APP_ENV: development
-      PGHOST: postgres
-      PGSSLMODE: disable
-      PGPORT: "5432"
-      PGDATABASE: pedeo_orders
-      PGUSER: orders_app
-      PGPASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
+      <<: *orders-db
     volumes:
       - ./orders:/app/src:ro
     ports:
