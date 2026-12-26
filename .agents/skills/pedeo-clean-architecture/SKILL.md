@@ -7,6 +7,12 @@ description: Aplique Clean Architecture ao criar, alterar ou revisar código nos
 
 Leia as instruções do projeto e identifique o serviço dono da mudança. Examine o ponto de entrada, os testes e o contrato existente. Cada serviço possui seu domínio e seus dados. Integre serviços por contratos de API ou eventos. Evite importar código interno ou acessar tabelas de outro serviço.
 
+## Fluxo de branches
+
+- Use a branch compartilhada `dev` para trabalhar em Orders, Messages e Users. Se o checkout já estiver na `dev`, continue nele e sincronize com `origin/dev` quando necessário. Preserve alterações locais ao trocar de branch.
+- Quando a tarefa incluir commit ou push, use `dev`. Crie uma branch específica apenas quando o usuário pedir.
+- Integre `dev` na `main` quando o usuário solicitar. Valide as mudanças localmente na `dev` e mantenha o GitHub Actions restrito a pull requests com destino à `main`.
+
 ## Dependências permitidas
 
 Use `services/orders/internal/` em Go e `services/{messages,users}/src/` em TypeScript. Crie apenas as pastas que tenham uma responsabilidade concreta.
