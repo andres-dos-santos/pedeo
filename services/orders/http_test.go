@@ -81,7 +81,31 @@ func TestHealthMatchesPublishedContract(t *testing.T) {
 	if err = media.Schema.Value.VisitJSON(body); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(body, media.Example) || !reflect.DeepEqual(body, map[string]any{"service": "orders", "status": "ok"}) {
+	if !reflect.DeepEqual(body, media.Example) || !reflect.DeepEqual(body, map[string]any{"data": map[string]any{"service": "orders", "status": "ok"}, "metadata": map[string]any{}, "error": nil}) {
 		t.Fatalf("unexpected response or stale example: %v", body)
+	}
+}
+
+func TestRoutingFailures(t *testing.T) {
+	h, err := newHandler("production", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path        string
+		status      int
+		code, allow string
+	}{
+		{"/unknown", 404, "not_found", ""},
+		{"/orders", 405, "method_not_allowed", "POST"},
+	} {
+		res := get(t, h, tc.path, tc.status)
+		var body map[string]any
+		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if len(body) != 3 || body["data"] != nil || !reflect.DeepEqual(body["metadata"], map[string]any{}) || body["error"].(map[string]any)["code"] != tc.code || res.Header().Get("Allow") != tc.allow {
+			t.Fatalf("unexpected response %v", body)
+		}
 	}
 }

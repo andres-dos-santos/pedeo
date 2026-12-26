@@ -88,8 +88,10 @@ jobs:
           YAML
           trap 'docker compose -f docker-compose.yml -f ci.yml logs --tail 30 orders users messages' ERR
           docker compose -f docker-compose.yml -f ci.yml up --build -d
+          declare -A names=([8080]=orders [8081]=messages [8082]=users)
           for port in 8080 8081 8082; do
-            curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 "http://localhost:$port/health"
+            curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 "http://localhost:$port/health" > health.json
+            jq -e --arg name "${names[$port]}" '. == {data: {service: $name, status: "ok"}, metadata: {}, error: null}' health.json
             curl -fsS "http://localhost:$port/openapi.json" >/dev/null
             curl -fsSL "http://localhost:$port/docs/" >/dev/null
           done
