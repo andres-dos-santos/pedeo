@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run sh postgres/setup.sh first}
       ORDERS_PASSWORD: ${ORDERS_PASSWORD:?Run sh postgres/setup.sh first}
