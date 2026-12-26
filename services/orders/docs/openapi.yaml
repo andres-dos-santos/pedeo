@@ -2,21 +2,67 @@ openapi: 3.0.3
 info:
   title: Pedeo Orders
   version: 0.1.0
-  description: API do serviço de pedidos do Pedeo.
+  description: API for the Pedeo Orders service.
 servers:
   - url: /
-    description: Instância atual
+    description: Current service instance
 paths:
+  /orders:
+    post:
+      operationId: createOrders
+      tags: [Orders]
+      summary: Submit a batch of order items
+      description: >-
+        Validates each item and returns the batch in request order. The operation is stateless
+        and accepts placeholder product IDs. Every item total must equal quantity multiplied by unit price.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderItems'
+            example: &orderItemsExample
+              - productId: prod-001
+                quantity: 2
+                unitPrice: 12.50
+                total: 25.00
+              - productId: prod-002
+                quantity: 3
+                unitPrice: 0.10
+                total: 0.30
+      responses:
+        '200':
+          description: All order items passed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItems'
+              example: *orderItemsExample
+        '400':
+          description: The body is invalid or an item failed validation. Correct the request and resubmit the batch.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                additionalProperties: false
+                properties:
+                  error:
+                    type: string
+                    description: Reason the request failed. Item numbers start at 1.
+              example:
+                error: 'item 1: total must equal quantity multiplied by unitPrice'
   /health:
     get:
       operationId: getOrdersHealth
-      tags: [Operação]
-      summary: Verifica se o serviço de pedidos responde
-      description: Leitura pública sem parâmetros ou efeitos colaterais. Não verifica banco de dados nem filas.
+      tags: [Operations]
+      summary: Check Orders service health
+      description: Public endpoint that checks whether the service responds to HTTP requests.
       security: []
       responses:
         '200':
-          description: O processo está respondendo a requisições HTTP.
+          description: The service is responding to HTTP requests.
           content:
             application/json:
               schema:
@@ -26,12 +72,47 @@ paths:
                 properties:
                   service:
                     type: string
-                    description: Identificador do serviço.
+                    description: Service identifier.
                     enum: [orders]
                   status:
                     type: string
-                    description: Estado do processo HTTP.
+                    description: HTTP service status.
                     enum: [ok]
               example:
                 service: orders
                 status: ok
+components:
+  schemas:
+    OrderItems:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [productId, quantity, unitPrice, total]
+        properties:
+          productId:
+            type: string
+            minLength: 1
+            pattern: '\S'
+            description: Non-blank placeholder product identifier.
+          quantity:
+            type: integer
+            format: int64
+            minimum: 1
+            description: Number of units ordered.
+          unitPrice:
+            allOf:
+              - $ref: '#/components/schemas/OrderAmount'
+            description: Price per unit.
+          total:
+            allOf:
+              - $ref: '#/components/schemas/OrderAmount'
+            description: Item total, equal to quantity multiplied by unit price.
+    OrderAmount:
+      type: number
+      minimum: 0
+      multipleOf: 0.01
+      description: >-
+        Amount in currency units with up to two decimal places. An amount may use up to 64 characters
+        in JSON, with an exponent between -64 and 64 if present.

@@ -29,6 +29,13 @@ Mantenha o núcleo independente de HTTP, Fastify, banco, fila, variáveis de amb
 4. Conecte as dependências na raiz. Em Go, use interfaces pequenas e propague `context.Context` nas operações de I/O. Em TypeScript, mantenha strict, use `import type` para tipos e preserve a compatibilidade entre execução direta de TypeScript no desenvolvimento e JavaScript compilado em produção.
 5. Ao criar subpastas, confira os caminhos de COPY nos Dockerfiles, a inclusão dos arquivos no tsconfig e o hot reload. Preserve as portas e o contrato de saúde dos serviços existentes.
 
+## Code spacing
+
+Apply this style across Orders, Messages, and Users, including tests.
+
+- Use one blank line between distinct steps within a function. Keep closely related statements together, such as a decoder and its configuration or a call and its immediate error check.
+- Wrap long conditions or calls at logical boundaries when it improves readability. Follow `gofmt` for Go and Biome for TypeScript.
+
 ## Exemplo de revisão
 
 Para criar um pedido, o handler traduz o JSON em uma entrada para `CreateOrder`. A entidade `Order` rejeita quantidades inválidas. O caso de uso recebe uma porta `OrderRepository` e salva o pedido válido. O adaptador de persistência conhece o driver. O domínio desconhece SQL e códigos HTTP. Teste que uma quantidade inválida impede a gravação.

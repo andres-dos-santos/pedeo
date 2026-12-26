@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
+	ordershttp "github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/in/http"
+	"github.com/andres-dos-santos/pedeo/services/orders/internal/application"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/swaggest/swgui/v5emb"
 )
@@ -18,6 +20,8 @@ func docsEnabled(environment string) bool {
 
 func newHandler(environment string) (http.Handler, error) {
 	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /orders", ordershttp.CreateOrders(application.ValidateOrders))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{"service": "orders", "status": "ok"})
@@ -28,15 +32,18 @@ func newHandler(environment string) (http.Handler, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		data, err := json.Marshal(doc)
 		if err != nil {
 			return nil, err
 		}
+
 		mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write(data)
 		})
 		mux.Handle("GET /docs/", v5emb.New("Pedeo Orders", "/openapi.json", "/docs/"))
 	}
+
 	return mux, nil
 }

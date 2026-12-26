@@ -18,7 +18,7 @@ O Compose define `APP_ENV=development` e restringe as portas ao computador local
 
 ## Consultar a saúde
 
-Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A única operação de aplicação atual é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
+Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
 
 ```sh
 curl -i http://localhost:8080/health
@@ -30,6 +30,24 @@ curl -i http://localhost:8082/health
 ```
 
 O campo `service` identifica o processo e `status` vale `ok`. Se a interface retornar 404, confira `APP_ENV` e a porta. Se a conexão for recusada, consulte `docker compose logs` e aguarde a inicialização.
+
+## Submit order items
+
+Send a non-empty JSON array to `POST /orders`. Use a placeholder string for `productId`, a positive integer for `quantity`, and decimal amounts in currency units for `unitPrice` and `total`.
+
+```sh
+curl -i http://localhost:8080/orders \
+  -H 'Content-Type: application/json' \
+  -d '[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}]'
+```
+
+A valid batch returns HTTP `200 OK` and the submitted items in the same order.
+
+```json
+[{"productId":"prod-001","quantity":2,"unitPrice":12.50,"total":25.00}]
+```
+
+The endpoint is stateless. If an item total differs from `quantity × unitPrice`, the response is HTTP `400 Bad Request` with an `error` message identifying the item.
 
 ## Manter os contratos
 

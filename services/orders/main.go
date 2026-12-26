@@ -23,6 +23,7 @@ func main() {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+
 	log.Printf("Orders listening on %s", server.Addr)
 	log.Fatal(server.ListenAndServe())
 }

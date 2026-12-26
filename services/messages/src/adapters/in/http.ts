@@ -8,6 +8,7 @@ export function docsEnabled(environment?: string) {
 
 export async function buildApp(environment?: string, logger = false) {
   const app = Fastify({ logger })
+
   if (docsEnabled(environment)) {
     await app.register(swagger, {
       openapi: {
@@ -20,10 +21,12 @@ export async function buildApp(environment?: string, logger = false) {
         servers: [{ url: '/', description: 'Instância atual' }]
       }
     })
+
     await app.register(swaggerUI, {
       routePrefix: '/docs',
       uiConfig: { validatorUrl: null }
     })
+
     app.get('/openapi.json', { schema: { hide: true } }, async () => app.swagger())
   }
 
