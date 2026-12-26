@@ -4,10 +4,10 @@ Execute os comandos deste guia no diretório `services`. Para iniciar com recarg
 
 ```sh
 sh postgres/setup.sh
-docker compose up --build --renew-anon-volumes
+docker compose up --build
 ```
 
-A opção `--renew-anon-volumes` recria os volumes anônimos de dependências Node na atualização. No Compose atual eles contêm apenas `node_modules`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
+As dependências Node ficam na imagem. Após alterar dependências, execute novamente `docker compose up --build`. Depois, use `docker compose up` normalmente. Alterações de código dispensam rebuild. Para desligar, execute `docker compose down`.
 
 | Serviço | Swagger UI | OpenAPI 3.0.3 | Saúde |
 | --- | --- | --- | --- |

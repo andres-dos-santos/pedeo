@@ -54,8 +54,12 @@ services:
       PGUSER: messages_app
       PGPASSWORD: ${MESSAGES_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
-      - ./messages:/app:ro
-      - /app/node_modules
+      - ./messages/src:/app/src:ro
+      - ./messages/server.ts:/app/server.ts:ro
+      - ./messages/tests:/app/tests:ro
+      - ./messages/tsconfig.json:/app/tsconfig.json:ro
+      - ./messages/tsconfig.test.json:/app/tsconfig.test.json:ro
+      - ./messages/biome.json:/app/biome.json:ro
     ports:
       - "127.0.0.1:8081:8080"
 
@@ -76,8 +80,12 @@ services:
       PGUSER: users_app
       PGPASSWORD: ${USERS_PASSWORD:?Run sh postgres/setup.sh first}
     volumes:
-      - ./users:/app:ro
-      - /app/node_modules
+      - ./users/src:/app/src:ro
+      - ./users/server.ts:/app/server.ts:ro
+      - ./users/tests:/app/tests:ro
+      - ./users/tsconfig.json:/app/tsconfig.json:ro
+      - ./users/tsconfig.test.json:/app/tsconfig.test.json:ro
+      - ./users/biome.json:/app/biome.json:ro
     ports:
       - "127.0.0.1:8082:8080"
 

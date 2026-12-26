@@ -57,12 +57,15 @@ jobs:
             orders:
               build:
                 target: !reset null
+              volumes: !reset []
             messages:
               build:
                 target: !reset null
+              volumes: !reset []
             users:
               build:
                 target: !reset null
+              volumes: !reset []
           YAML
           docker compose -f docker-compose.yml -f ci.yml up --build -d
           for port in 8080 8081 8082; do
