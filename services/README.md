@@ -62,6 +62,16 @@ A primeira versão atende à retirada com pagamento no balcão. `customer_id` é
 
 O total em `total_cents` usa centavos de real. O campo `items` guarda uma cópia dos itens no momento do pedido, por exemplo `[{"name":"Café","quantity":1,"unit_price_cents":350}]`. O banco exige uma lista não vazia. A validação de cada item, do total calculado e das transições de estado cabe à aplicação.
 
+## Formato das respostas
+
+**Mudança incompatível para clientes existentes.** Em todas as APIs, leia o resultado em `data` e o código de falha em `error.code`. Os códigos HTTP permanecem iguais. O campo `metadata` contém paginação e outros metadados quando disponíveis. As rotas atuais retornam `{}` nesse campo. O Swagger UI e os documentos OpenAPI preservam seus formatos próprios.
+
+Por exemplo, repetir uma chave com dados diferentes gera HTTP 409.
+
+```json
+{"data":null,"metadata":{},"error":{"code":"idempotency_conflict","message":"This key was already used for a different order."}}
+```
+
 ## Criar um pedido para retirada
 
 Use uma chave nova por compra. Em caso de timeout ou falha, repita a mesma chave com os mesmos dados.
@@ -76,7 +86,7 @@ curl -i http://localhost:8080/orders \
 O primeiro envio retorna HTTP 201 com um identificador gerado pelo banco.
 
 ```json
-{"id":"56a4cf00-79bd-4df9-914a-2bd57f316052","status":"received","total_cents":700}
+{"data":{"id":"56a4cf00-79bd-4df9-914a-2bd57f316052","status":"received","total_cents":700},"metadata":{},"error":null}
 ```
 
 O cliente ainda aguarda a confirmação da cozinha. A operação não cobra nem envia notificações. Enquanto o registro existir, repetir a compra no mesmo restaurante retorna HTTP 200 com o mesmo ID e o estado atual. Alterar dados ou a ordem dos itens com a mesma chave retorna HTTP 409. Outro restaurante pode usar a mesma chave de forma independente.
@@ -89,14 +99,14 @@ Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A co
 
 ```sh
 curl -i http://localhost:8080/health
-# {"service":"orders","status":"ok"}
+# {"data":{"service":"orders","status":"ok"},"metadata":{},"error":null}
 curl -i http://localhost:8081/health
-# {"service":"messages","status":"ok"}
+# {"data":{"service":"messages","status":"ok"},"metadata":{},"error":null}
 curl -i http://localhost:8082/health
-# {"service":"users","status":"ok"}
+# {"data":{"service":"users","status":"ok"},"metadata":{},"error":null}
 ```
 
-O campo `service` identifica o processo e `status` vale `ok`. Se a interface retornar 404, confira `APP_ENV` e a porta. Se a conexão for recusada, consulte `docker compose logs` e aguarde a inicialização.
+O campo `data.service` identifica o processo e `data.status` vale `ok`. Se a interface retornar 404, confira `APP_ENV` e a porta. Se a conexão for recusada, consulte `docker compose logs` e aguarde a inicialização.
 
 ## Manter os contratos
 

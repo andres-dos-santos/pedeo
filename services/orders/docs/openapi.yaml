@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Pedeo Orders
-  version: 0.2.0
+  version: 0.3.0
   description: API do serviço de pedidos do Pedeo.
 servers:
   - url: /
@@ -19,22 +19,11 @@ paths:
           description: O processo está respondendo a requisições HTTP.
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required: [service, status]
-                properties:
-                  service:
-                    type: string
-                    description: Identificador do serviço.
-                    enum: [orders]
-                  status:
-                    type: string
-                    description: Estado do processo HTTP.
-                    enum: [ok]
+              schema: { $ref: '#/components/schemas/HealthResponse' }
               example:
-                service: orders
-                status: ok
+                data: { service: orders, status: ok }
+                metadata: {}
+                error: null
   /orders:
     post:
       operationId: createOrder
@@ -73,71 +62,123 @@ paths:
           description: Pedido gravado pela primeira vez.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Receipt' }
-              example: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: received, total_cents: 700 }
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+              example:
+                data: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: received, total_cents: 700 }
+                metadata: {}
+                error: null
         '200':
           description: Repetição sem nova gravação.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Receipt' }
-              example: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: accepted, total_cents: 700 }
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+              example:
+                data: { id: 56a4cf00-79bd-4df9-914a-2bd57f316052, status: accepted, total_cents: 700 }
+                metadata: {}
+                error: null
         '400':
           description: Corrija a chave, o JSON ou os campos inválidos.
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                additionalProperties: false
-                properties:
-                  error: { type: string, enum: [invalid_order] }
-              example: { error: invalid_order }
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: invalid_order
+                  message: Invalid order or idempotency key.
         '409':
           description: Chave usada com dados diferentes. Recupere os dados originais antes de repetir.
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                additionalProperties: false
-                properties:
-                  error: { type: string, enum: [idempotency_conflict] }
-              example: { error: idempotency_conflict }
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: idempotency_conflict
+                  message: This key was already used for a different order.
         '413':
           description: Reduza o corpo para até 65536 bytes.
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                additionalProperties: false
-                properties:
-                  error: { type: string, enum: [body_too_large] }
-              example: { error: body_too_large }
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: body_too_large
+                  message: Request body exceeds 65536 bytes.
         '415':
           description: Envie Content-Type application/json.
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                additionalProperties: false
-                properties:
-                  error: { type: string, enum: [unsupported_media_type] }
-              example: { error: unsupported_media_type }
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: unsupported_media_type
+                  message: Use application/json.
         '503':
           description: Resultado incerto. Repita com a mesma chave e dados.
           content:
             application/json:
-              schema:
-                type: object
-                required: [error]
-                additionalProperties: false
-                properties:
-                  error: { type: string, enum: [order_unavailable] }
-              example: { error: order_unavailable }
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: order_unavailable
+                  message: Order unavailable. Retry with the same key and payload.
 components:
   schemas:
+    EmptyMetadata:
+      type: object
+      additionalProperties: false
+      description: Objeto vazio para operações sem paginação ou outros metadados.
+    NullValue:
+      type: object
+      nullable: true
+      enum: [null]
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data:
+          type: object
+          required: [service, status]
+          additionalProperties: false
+          properties:
+            service: { type: string, enum: [orders] }
+            status: { type: string, enum: [ok] }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error: { $ref: '#/components/schemas/NullValue' }
+    OrderResponse:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data: { $ref: '#/components/schemas/Receipt' }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error: { $ref: '#/components/schemas/NullValue' }
+    OrderError:
+      type: object
+      additionalProperties: false
+      required: [data, metadata, error]
+      properties:
+        data: { $ref: '#/components/schemas/NullValue' }
+        metadata: { $ref: '#/components/schemas/EmptyMetadata' }
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [invalid_order, idempotency_conflict, body_too_large, unsupported_media_type, order_unavailable]
+            message: { type: string, minLength: 1 }
     NewOrder:
       type: object
       additionalProperties: false

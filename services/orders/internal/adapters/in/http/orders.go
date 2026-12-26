@@ -44,32 +44,25 @@ func decode(data []byte) (domain.Order, error) {
 	return o, nil
 }
 
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
 func CreateOrder(c application.CreateOrder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		fail := func(code int, msg string) { writeJSON(w, code, map[string]string{"error": msg}) }
 		if typ, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || typ != "application/json" {
-			fail(415, "unsupported_media_type")
+			Failure(w, 415, "unsupported_media_type", "Use application/json.")
 			return
 		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 65536))
 		var large *http.MaxBytesError
 		if errors.As(err, &large) {
-			fail(413, "body_too_large")
+			Failure(w, 413, "body_too_large", "Request body exceeds 65536 bytes.")
 			return
 		}
 		if err != nil || len(r.Header.Values("Idempotency-Key")) != 1 {
-			fail(400, "invalid_order")
+			Failure(w, 400, "invalid_order", "Invalid order or idempotency key.")
 			return
 		}
 		o, err := decode(data)
 		if err != nil {
-			fail(400, "invalid_order")
+			Failure(w, 400, "invalid_order", "Invalid order or idempotency key.")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -77,17 +70,17 @@ func CreateOrder(c application.CreateOrder) http.HandlerFunc {
 		receipt, err := c.Execute(ctx, r.Header.Get("Idempotency-Key"), o)
 		switch {
 		case errors.Is(err, domain.ErrInvalidOrder):
-			fail(400, "invalid_order")
+			Failure(w, 400, "invalid_order", "Invalid order or idempotency key.")
 		case errors.Is(err, application.ErrConflict):
-			fail(409, "idempotency_conflict")
+			Failure(w, 409, "idempotency_conflict", "This key was already used for a different order.")
 		case err != nil:
-			fail(503, "order_unavailable")
+			Failure(w, 503, "order_unavailable", "Order unavailable. Retry with the same key and payload.")
 		default:
 			status := http.StatusOK
 			if receipt.Created {
 				status = http.StatusCreated
 			}
-			writeJSON(w, status, map[string]any{"id": receipt.ID, "status": receipt.Status, "total_cents": receipt.TotalCents})
+			Success(w, status, map[string]any{"id": receipt.ID, "status": receipt.Status, "total_cents": receipt.TotalCents})
 		}
 	}
 }

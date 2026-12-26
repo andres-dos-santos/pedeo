@@ -85,6 +85,13 @@ func TestCreateOrderContract(t *testing.T) {
 		if err := published.Schema.Value.VisitJSON(actual); err != nil {
 			t.Fatal(err)
 		}
+		envelope := actual.(map[string]any)
+		if len(envelope) != 3 || !reflect.DeepEqual(envelope["metadata"], map[string]any{}) || (tc.code < 400) != (envelope["error"] == nil && envelope["data"] != nil) {
+			t.Fatalf("unexpected response for %d: %v", tc.code, envelope)
+		}
+		if err := published.Schema.Value.VisitJSON(envelope["data"]); err == nil {
+			t.Fatalf("unwrapped response accepted for %d", tc.code)
+		}
 		if !reflect.DeepEqual(actual, published.Example) {
 			t.Fatalf("stale example %d: %v", tc.code, actual)
 		}

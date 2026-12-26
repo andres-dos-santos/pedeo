@@ -22,8 +22,13 @@ func newHandler(environment string, store application.Store) (http.Handler, erro
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]string{"service": "orders", "status": "ok"})
+		httpapi.Success(w, http.StatusOK, map[string]string{"service": "orders", "status": "ok"})
+	})
+
+	mux.HandleFunc("/orders", methodNotAllowed("POST"))
+	mux.HandleFunc("/health", methodNotAllowed("GET, HEAD"))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		httpapi.Failure(w, http.StatusNotFound, "not_found", "Route not found.")
 	})
 
 	if docsEnabled(environment) {
@@ -42,4 +47,11 @@ func newHandler(environment string, store application.Store) (http.Handler, erro
 		mux.Handle("GET /docs/", v5emb.New("Pedeo Orders", "/openapi.json", "/docs/"))
 	}
 	return mux, nil
+}
+
+func methodNotAllowed(allow string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Allow", allow)
+		httpapi.Failure(w, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+	}
 }
