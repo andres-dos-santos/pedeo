@@ -5,7 +5,7 @@ services:
     ports:
       - "127.0.0.1:5672:5672"
       - "127.0.0.1:15672:15672"
-    environment:
+    environment: &rabbitmq-credentials
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:?Run sh postgres/setup.sh first}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?Run sh postgres/setup.sh first}
     volumes:
@@ -16,6 +16,37 @@ services:
       timeout: 10s
       retries: 10
       start_period: 30s
+
+  # Import after first boot so RabbitMQ creates the local user and vhost first.
+  rabbitmq-init:
+    image: curlimages/curl:8.14.1
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment: *rabbitmq-credentials
+    volumes:
+      - ./rabbitmq/definitions.json:/definitions.json:ro
+    entrypoint: ["curl"]
+    command:
+      - --fail-with-body
+      - --silent
+      - --show-error
+      - --retry
+      - "5"
+      - --retry-connrefused
+      - --max-time
+      - "15"
+      - --variable
+      - "%RABBITMQ_DEFAULT_USER"
+      - --variable
+      - "%RABBITMQ_DEFAULT_PASS"
+      - --expand-user
+      - "{{RABBITMQ_DEFAULT_USER}}:{{RABBITMQ_DEFAULT_PASS}}"
+      - --header
+      - "Content-Type: application/json"
+      - --data-binary
+      - "@/definitions.json"
+      - http://rabbitmq:15672/api/definitions
 
   postgres:
     image: postgres:17-alpine

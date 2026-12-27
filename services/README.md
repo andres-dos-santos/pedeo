@@ -24,12 +24,19 @@ Para iniciar apenas o RabbitMQ, execute os comandos abaixo em `services`. Se o a
 ```sh
 sh postgres/setup.sh
 docker compose up -d --wait rabbitmq
+docker compose run --rm --no-deps rabbitmq-init
 docker compose ps rabbitmq
 ```
 
 Abra o [painel de gerenciamento](http://127.0.0.1:15672) com `RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS` do arquivo `.env`. O endereço AMQP é `127.0.0.1:5672` no computador e `rabbitmq:5672` na rede do Compose. O health check verifica se o broker está em execução e se aceita conexões nas portas configuradas.
 
 O volume `rabbitmq_data` mantém os dados após `docker compose down`. O usuário inicial é criado na primeira inicialização do volume. Alterar o arquivo `.env` depois disso não troca a senha no broker. O worker continua apenas consultando o PostgreSQL.
+
+### Roteamento de pedidos
+
+Ao subir a stack completa com `docker compose up --build`, o serviço `rabbitmq-init` aguarda o broker ficar saudável, importa `rabbitmq/definitions.json` pela API de gerenciamento e termina com código 0. Isso permite que o RabbitMQ crie o usuário do `.env` e o vhost `/` antes da importação. O comando que inicia apenas `rabbitmq` precisa da etapa de importação indicada acima.
+
+No vhost `/`, o exchange durável `orders.events` (topic) encaminha mensagens com a chave `order.created.v1` para a fila clássica durável `messages.order-created`. Para conferir, abra **Queues and Streams** → **messages.order-created** → **Bindings**. A importação pode ser repetida sem duplicar o binding. Ela não remove recursos ausentes do arquivo.
 
 ## PostgreSQL local
 
