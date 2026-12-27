@@ -11,21 +11,24 @@ import (
 
 	"github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/out/postgres"
 	"github.com/andres-dos-santos/pedeo/services/orders/internal/adapters/out/rabbitmq"
+	"github.com/andres-dos-santos/pedeo/services/orders/internal/application"
 )
 
 const (
-	pollInterval  = time.Second
-	eventLogLimit = 10
+	pollInterval = time.Second
+	batchSize    = 10
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	publisher := new(rabbitmq.Publisher)
 	broker := rabbitmq.Config{
-		Address:  os.Getenv("RABBITMQ_ADDRESS"),
-		User:     os.Getenv("RABBITMQ_DEFAULT_USER"),
-		Password: os.Getenv("RABBITMQ_DEFAULT_PASS"),
+		Publisher: publisher,
+		Address:   os.Getenv("RABBITMQ_ADDRESS"),
+		User:      os.Getenv("RABBITMQ_DEFAULT_USER"),
+		Password:  os.Getenv("RABBITMQ_DEFAULT_PASS"),
 	}
 	if broker.Address == "" || broker.User == "" || broker.Password == "" {
 		log.Fatal("RABBITMQ_ADDRESS, RABBITMQ_DEFAULT_USER and RABBITMQ_DEFAULT_PASS are required")
@@ -48,13 +51,14 @@ func main() {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
-	log.Printf("Polling order_outbox every %s (up to %d pending events per poll)", pollInterval, eventLogLimit)
-	poll(ctx, ticker.C, outbox.PendingEvents, log.Default())
+	log.Printf("Polling order_outbox every %s (up to %d pending events per poll)", pollInterval, batchSize)
+	relay := application.Relay{Store: outbox, Broker: publisher}
+	poll(ctx, ticker.C, outbox.PendingEvents, relay.Deliver, log.Default())
 	stop()
 	wg.Wait()
 }
 
-func poll(ctx context.Context, ticks <-chan time.Time, readEvents func(context.Context, int) ([]postgres.OutboxEvent, error), logger *log.Logger) {
+func poll(ctx context.Context, ticks <-chan time.Time, readEvents func(context.Context, int) ([]postgres.OutboxEvent, error), deliver func(context.Context, string) (bool, error), logger *log.Logger) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -66,7 +70,7 @@ func poll(ctx context.Context, ticks <-chan time.Time, readEvents func(context.C
 		}
 
 		queryCtx, cancel := context.WithTimeout(ctx, pollInterval)
-		events, err := readEvents(queryCtx, eventLogLimit)
+		events, err := readEvents(queryCtx, batchSize)
 		cancel()
 		if ctx.Err() != nil {
 			return
@@ -81,8 +85,17 @@ func poll(ctx context.Context, ticks <-chan time.Time, readEvents func(context.C
 		}
 
 		for _, event := range events {
-			logger.Printf("Outbox pending=true event_id=%s order_id=%s event_type=%q occurred_at=%s payload=%s",
-				event.ID, event.OrderID, event.EventType, event.OccurredAt.UTC().Format(time.RFC3339Nano), event.Payload)
+			sent, err := deliver(ctx, event.ID)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				logger.Printf("Outbox pending=true event_id=%s: %v", event.ID, err)
+				continue
+			}
+			if sent {
+				logger.Printf("Outbox published event_id=%s", event.ID)
+			}
 		}
 	}
 }

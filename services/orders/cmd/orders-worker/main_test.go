@@ -54,11 +54,14 @@ func TestPoll(t *testing.T) {
 			return nil, nil
 		}
 	}
-	poll(context.Background(), ticks, readEvents, log.New(&output, "", 0))
+	poll(context.Background(), ticks, readEvents, func(ctx context.Context, id string) (bool, error) {
+		if id == "event-1" {
+			return false, errors.New("unroutable")
+		}
+		return true, nil
+	}, log.New(&output, "", 0))
 
-	wantEvents := `Outbox pending=true event_id=event-1 order_id=order-1 event_type="order.created.v1" occurred_at=2026-12-26T15:00:00.123Z payload={"order_id":"order-1","restaurant_id":"restaurant-1","status":"received","total_cents":700}
-Outbox pending=true event_id=event-2 order_id=order-2 event_type="order.created.v1" occurred_at=2026-12-26T15:01:00Z payload={"order_id":"order-2","restaurant_id":"restaurant-2","status":"received","total_cents":1500}
-`
+	wantEvents := "Outbox pending=true event_id=event-1: unroutable\nOutbox published event_id=event-2\n"
 	want := "Outbox pending=false\nOutbox poll failed: database unavailable\n" + wantEvents + wantEvents + "Outbox pending=false\n"
 	if calls != 5 || output.String() != want {
 		t.Fatalf("calls=%d log=%q", calls, output.String())
@@ -73,5 +76,5 @@ func TestCanceledWorkerDoesNotPoll(t *testing.T) {
 	poll(ctx, ticks, func(context.Context, int) ([]postgres.OutboxEvent, error) {
 		t.Fatal("unexpected poll after shutdown")
 		return nil, nil
-	}, log.Default())
+	}, nil, log.Default())
 }

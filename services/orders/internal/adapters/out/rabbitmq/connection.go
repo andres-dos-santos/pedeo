@@ -10,9 +10,10 @@ import (
 )
 
 type Config struct {
-	Address  string
-	User     string
-	Password string
+	Publisher *Publisher
+	Address   string
+	User      string
+	Password  string
 }
 
 // Run maintains one AMQP session independently of outbox polling.
@@ -80,10 +81,20 @@ func (c Config) connect(ctx context.Context) (session, error) {
 		return session{}, err
 	}
 
+	if err := ch.Confirm(false); err != nil {
+		socket.Close()
+		return session{}, err
+	}
+	if c.Publisher != nil {
+		c.Publisher.install(ch, socket)
+	}
 	// A connection failure also closes its channels.
 	return session{
 		closed: ch.NotifyClose(make(chan *amqp.Error, 1)),
 		close: func() {
+			if c.Publisher != nil {
+				c.Publisher.reset()
+			}
 			// Closing the connection closes all channels in the same handshake.
 			_ = conn.CloseDeadline(time.Now().Add(2 * time.Second))
 		},
