@@ -119,22 +119,37 @@ services:
       - ./orders:/app/src:ro
     command: ["go", "run", "-C", "src", "./cmd/orders-worker"]
 
-  messages:
+  messages-migrate:
+    build:
+      context: ./orders
+      target: migrations
     depends_on:
       postgres:
         condition: service_healthy
-    build:
-      context: ./messages
-      target: dev
-    init: true
-    environment:
-      APP_ENV: development
+    environment: &messages-db
       PGHOST: postgres
       PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_messages
       PGUSER: messages_app
       PGPASSWORD: ${MESSAGES_PASSWORD:?Run sh postgres/setup.sh first}
+    volumes:
+      - ./messages/migrations:/migrations:ro
+
+  messages:
+    depends_on:
+      messages-migrate:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    build:
+      context: ./messages
+      target: dev
+    init: true
+    environment:
+      <<: [*messages-db, *rabbitmq-credentials]
+      APP_ENV: development
+      RABBITMQ_HOST: rabbitmq
     volumes:
       - ./messages/src:/app/src:ro
       - ./messages/server.ts:/app/server.ts:ro
