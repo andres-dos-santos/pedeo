@@ -160,22 +160,36 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
 
-  users:
+  users-migrate:
+    build:
+      context: ./users
+      target: migrations
     depends_on:
       postgres:
         condition: service_healthy
-    build:
-      context: ./users
-      target: dev
-    init: true
-    environment:
-      APP_ENV: development
+    environment: &users-db
       PGHOST: postgres
       PGSSLMODE: disable
       PGPORT: "5432"
       PGDATABASE: pedeo_users
       PGUSER: users_app
       PGPASSWORD: ${USERS_PASSWORD:?Run sh postgres/setup.sh first}
+    volumes:
+      - ./users/migrations:/migrations:ro
+
+  users:
+    depends_on:
+      users-migrate:
+        condition: service_completed_successfully
+    build:
+      context: ./users
+      target: dev
+    init: true
+    environment:
+      APP_ENV: development
+      <<: *users-db
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      JWT_SECRET: ${JWT_SECRET:-}
     volumes:
       - ./users/src:/app/src:ro
       - ./users/server.ts:/app/server.ts:ro

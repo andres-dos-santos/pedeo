@@ -126,6 +126,50 @@ Orders grava a versão 1 em `public.order_outbox` para cada pedido criado a part
 
 O evento fica pendente no PostgreSQL com `published_at` nulo. A entrega a consumidores depende de um publicador, ainda ausente. Pedidos anteriores à migração continuam disponíveis para reenvio idempotente e não geram eventos retroativos.
 
+## Autenticar com Google (Users)
+
+O cliente (mobile/web) usa o SDK do Google para obter um **ID token**, não um access token do Google. Envie o ID token à API de Users por HTTPS em produção. A API valida a assinatura pelas chaves públicas do Google, emissor, audiência, validade, subject e e-mail verificado.
+
+Configure em `services/.env` (ou no ambiente do processo):
+
+```dotenv
+GOOGLE_CLIENT_ID=<client-id OAuth do backend>
+JWT_SECRET=<segredo aleatório de pelo menos 32 bytes>
+```
+
+Use, por exemplo, `openssl rand -hex 32` para gerar o segredo localmente. Não comite credenciais. Sem uma das duas variáveis, o login retorna HTTP 503; a saúde continua disponível. No Compose, recrie Users após alterar as variáveis:
+
+```sh
+docker compose up --build -d users
+```
+
+O serviço `users-migrate` aplica as migrações do Goose em `pedeo_users` antes da inicialização de Users. Para consultar ou aplicar versões com PostgreSQL em execução:
+
+```sh
+docker compose run --rm users-migrate status
+docker compose run --rm users-migrate up
+```
+
+Fora do Compose, aplique `users/migrations/` antes de disponibilizar a rota. A reversão da primeira migração apaga os usuários; teste-a apenas em um banco descartável.
+
+```sh
+curl -i http://localhost:8082/auth/google \
+  -H 'Content-Type: application/json' \
+  -d '{"idToken":"GOOGLE_ID_TOKEN"}'
+```
+
+HTTP 200 (tanto primeiro login quanto logins posteriores):
+
+```json
+{"data":{"user":{"id":"00000000-0000-4000-8000-000000000001","email":"user@example.com","name":"Example"},"accessToken":"PEDEO_ACCESS_TOKEN","expiresIn":900,"tokenType":"Bearer"},"metadata":{},"error":null}
+```
+
+O primeiro login cria um UUID local. Logins repetidos com o mesmo `sub` do Google devolvem o mesmo usuário e atualizam os dados de perfil por um upsert atômico. O e-mail não é chave de identidade nem é usado para vincular contas. O JWT Pedeo usa HS256, `iss=pedeo-users`, `aud=pedeo-api`, `sub` igual ao UUID local e validade de 900 segundos. O cliente deve tratar o token como credencial Bearer e manter o armazenamento seguro. Para esta etapa, não há refresh token, logout no servidor ou middleware de autorização nos outros serviços.
+
+Erros seguem o envelope padrão: HTTP 400 para corpo inválido, 401 para ID token inválido/expirado ou e-mail não verificado, 413 para corpo maior que 16 KiB, 415 para mídia não suportada, 503 para autenticação não configurada ou chaves do Google indisponíveis, e 500 para falha interna. Não envie o token do Google em query strings nem registre tokens nos logs. Antes de expor o endpoint publicamente, configure HTTPS e limites de requisições na borda.
+
+Veja [Swagger de Users](http://localhost:8082/docs/) para o contrato da rota.
+
 ## Consultar a saúde
 
 Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A consulta de saúde é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.
@@ -144,7 +188,7 @@ O campo `data.service` identifica o processo e `data.status` vale `ok`. Se a int
 ## Manter os contratos
 
 - Em Orders, edite [docs/openapi.yaml](orders/docs/openapi.yaml) com o handler. O compilador incorpora o YAML e a UI ao binário. O Air recompila quando o YAML muda.
-- Em Messages e Users, declare os schemas nas rotas Fastify em `src/adapters/in/http.ts`. A especificação é gerada na inicialização. A UI consome `/docs/json` e os testes confirmam que o contrato é igual ao de `/openapi.json`.
+- Em Messages e Users, declare os schemas nos adaptadores de entrada Fastify em `src/adapters/in/`. A especificação é gerada na inicialização. A UI consome `/docs/json` e os testes confirmam que o contrato é igual ao de `/openapi.json`.
 - Inclua exemplos, parâmetros, requisitos de acesso e respostas de erro quando a operação os tiver. Verifique se os exemplos correspondem ao que a aplicação entrega.
 
 ## Testar

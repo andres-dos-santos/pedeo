@@ -1,6 +1,8 @@
 import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import Fastify from 'fastify'
+import type { SignInWithGoogle } from '../../application/sign-in-with-google.ts'
+import { registerGoogleAuth } from './google-auth.ts'
 
 function success<T>(data: T) {
   return { data, metadata: {}, error: null }
@@ -14,7 +16,11 @@ export function docsEnabled(environment?: string) {
   return environment === 'development'
 }
 
-export async function buildApp(environment?: string, logger = false) {
+export async function buildApp(
+  environment?: string,
+  logger = false,
+  signIn?: Pick<SignInWithGoogle, 'execute'>
+) {
   const app = Fastify({ logger })
 
   app.setNotFoundHandler((_request, reply) =>
@@ -94,6 +100,8 @@ export async function buildApp(environment?: string, logger = false) {
     },
     async () => success({ service: 'users', status: 'ok' })
   )
+
+  registerGoogleAuth(app, signIn)
 
   return app
 }

@@ -73,6 +73,23 @@ jobs:
           test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NULL")" = t
           test "$(sql <<< "SELECT to_regclass('public.orders') IS NOT NULL")" = t
           migrate up
+      - name: Test Users migrations and Google identity uniqueness
+        working-directory: services
+        run: |
+          docker compose build users-migrate
+          migrate() {
+            docker compose run --rm --no-deps users-migrate "$@"
+          }
+          sql() {
+            docker compose exec -T postgres sh -c 'PGPASSWORD="$USERS_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U users_app -d pedeo_users'
+          }
+          migrate up
+          migrate up
+          sql < users/tests/migrations.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.users') IS NULL")" = t
+          migrate up
+          sql < users/tests/migrations.sql
       - name: Verify service connections using production builds
         working-directory: services
         run: |
