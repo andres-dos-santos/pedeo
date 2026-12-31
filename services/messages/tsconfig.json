@@ -8,5 +8,5 @@
     "noEmitOnError": true,
     "outDir": "dist"
   },
-  "include": ["server.ts", "src/**/*.ts"]
+  "include": ["server.ts", "worker.ts", "src/**/*.ts"]
 }

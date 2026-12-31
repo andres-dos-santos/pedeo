@@ -179,7 +179,7 @@ OTP_HASH_KEY=<64 caracteres hexadecimais aleatórios>
 OTP_DELIVERY_KEY=<outros 64 caracteres hexadecimais aleatórios>
 ```
 
-Execute `openssl rand -hex 32` separadamente para cada chave. Nunca comite os valores, use uma chave para os dois propósitos ou distribua a chave de hash para Messages. O futuro worker de entrega de e-mail precisará somente da chave de entrega. O consumidor atual não necessita de nenhuma das chaves. Sem uma das chaves, a rota de OTP retorna HTTP 503; as outras rotas continuam disponíveis. Chaves informadas com formato inválido ou iguais são rejeitadas na inicialização. Mantenha as chaves estáveis durante a validade dos desafios; uma política de rotação com versões fica para uma etapa posterior.
+Execute `openssl rand -hex 32` separadamente para cada chave. Nunca comite os valores, use uma chave para os dois propósitos ou distribua a chave de hash para Messages. O worker de entrega de e-mail precisa somente da chave de entrega para descriptografar o OTP. O consumidor atual não necessita de nenhuma das chaves. Sem uma das chaves, a rota de OTP retorna HTTP 503; as outras rotas continuam disponíveis. Chaves informadas com formato inválido ou iguais são rejeitadas na inicialização. Mantenha as chaves estáveis durante a validade dos desafios; uma política de rotação com versões fica para uma etapa posterior.
 
 Envie somente o e-mail do cliente:
 
@@ -195,11 +195,11 @@ HTTP 202:
 {"data":{"status":"accepted","challengeId":"00000000-0000-4000-8000-000000000001","expiresAt":"2026-12-31T12:05:00.000Z"},"metadata":{},"error":null}
 ```
 
-A rota valida um endereço ASCII convencional, preserva a parte local e normaliza o domínio para minúsculas. A resposta informa o identificador do desafio e a expiração, sem retornar o código, digest ou ciphertext. Não consulta contas existentes. O desafio usa um código de seis dígitos gerado por `crypto.randomInt`, com validade de cinco minutos; a API grava o desafio e o evento na mesma transação PostgreSQL. Se uma gravação falhar, a outra é revertida. Solicitações repetidas criam desafios distintos. A entrega de e-mail, verificação, criação de conta e emissão de JWT por OTP ainda não existem.
+A rota valida um endereço ASCII convencional, preserva a parte local e normaliza o domínio para minúsculas. A resposta informa o identificador do desafio e a expiração, sem retornar o código, digest ou ciphertext. Não consulta contas existentes. O desafio usa um código de seis dígitos gerado por `crypto.randomInt`, com validade de cinco minutos; a API grava o desafio e o evento na mesma transação PostgreSQL. Se uma gravação falhar, a outra é revertida. Solicitações repetidas criam desafios distintos. A entrega de e-mail é assíncrona via Messages; a verificação, criação de conta e emissão de JWT por OTP ainda não existem.
 
 A migração `users/migrations/00003_create_otp_challenges.sql` cria `public.otp_challenges`, com digest HMAC-SHA-256, contador de tentativas iniciado em zero (a coluna admite 0–5), expiração e `used_at` inicialmente nulo. A futura verificação deve comparar o digest em tempo constante, validar expiração e incrementar tentativas/consumir o desafio atomicamente. A limitação de solicitações e tentativas por endereço/IP deve ser implementada antes de abrir o login ao público. A restrição da coluna não equivale à implementação da verificação.
 
-O código em claro não é gravado na tabela ou outbox, retornado ao cliente ou escrito nos logs. Para a futura verificação, o digest hexadecimal é HMAC-SHA-256 de UTF-8 `JSON.stringify(["pedeo.otp.verify.v1", challengeId, email, code])`, com a chave `OTP_HASH_KEY` decodificada de hex. Para a entrega, o código é cifrado com AES-256-GCM, IV aleatório de 12 bytes e tag de 16 bytes; IV, ciphertext e tag usam base64. A AAD é o UTF-8 de `JSON.stringify(["pedeo.otp.delivery.v1", challengeId, email, expiresAt])`, usando exatamente os valores do payload. Isso vincula o ciphertext ao desafio, endereço e validade. O worker não conhece as chaves nem precisa descriptografar o evento.
+O código em claro não é gravado na tabela ou outbox, retornado ao cliente ou escrito nos logs. Para a futura verificação, o digest hexadecimal é HMAC-SHA-256 de UTF-8 `JSON.stringify(["pedeo.otp.verify.v1", challengeId, email, code])`, com a chave `OTP_HASH_KEY` decodificada de hex. Para a entrega, o código é cifrado com AES-256-GCM, IV aleatório de 12 bytes e tag de 16 bytes; IV, ciphertext e tag usam base64. A AAD é o UTF-8 de `JSON.stringify(["pedeo.otp.delivery.v1", challengeId, email, expiresAt])`, usando exatamente os valores do payload. Isso vincula o ciphertext ao desafio, endereço e validade. O worker de outbox de Users não conhece as chaves nem precisa descriptografar o evento.
 
 A migração também estende a outbox com `expires_at`, `discarded_at` e `discard_reason`. A reversão da migração 3 é bloqueada enquanto existirem desafios, eventos v2 ou registros descartados, para evitar reativar solicitações antigas; teste o downgrade apenas em um banco descartável vazio desses dados.
 
@@ -220,9 +220,9 @@ Fora do Compose, use `npm run worker:dev` em desenvolvimento ou `npm run build &
 
 A cada segundo após um lote, o worker consulta até dez eventos pendentes e revalida cada um com `FOR UPDATE SKIP LOCKED`. Eventos OTP expirados recebem `discarded_at` e `discard_reason='expired'` sem publicação. Eventos legados `otp.requested.v1` que contêm apenas o e-mail recebem `discard_reason='legacy_otp_request'` em vez de serem confundidos com desafios válidos. O estado publicado é reservado a confirmações positivas do broker.
 
-Para eventos válidos, publica mensagens persistentes e mandatory por canal de confirmação. A mensagem recebe TTL relativo ao tempo restante de validade do desafio. Em falha do broker, o evento fica pendente para nova tentativa, até expirar. O consumidor futuro precisa conferir `expires_at` novamente imediatamente antes de enviar o e-mail, mesmo após o TTL do broker. O worker não registra endereços ou payloads em logs. Um evento não expirável permanentemente inválido pode atrasar os demais; política de backoff e dead-letter fica para depois.
+Para eventos válidos, publica mensagens persistentes e mandatory por canal de confirmação. A mensagem recebe TTL relativo ao tempo restante de validade do desafio. Em falha do broker, o evento fica pendente para nova tentativa, até expirar. O consumidor e o worker de entrega conferem `expires_at` novamente, inclusive imediatamente antes do envio, mesmo após o TTL do broker. O worker não registra endereços ou payloads em logs. Um evento não expirável permanentemente inválido pode atrasar os demais; política de backoff e dead-letter fica para depois.
 
-A semântica é **at-least-once**: se o processo cair depois da confirmação do RabbitMQ e antes do commit PostgreSQL, o evento pode ser entregue novamente. O consumidor futuro deve deduplicar pelo `event_id`.
+A semântica é **at-least-once**: se o processo cair depois da confirmação do RabbitMQ e antes do commit PostgreSQL, o evento pode ser entregue novamente. O consumidor deduplica pelo `event_id` e pelo ID do desafio.
 
 ### Evento de entrega `otp.requested.v2`
 
@@ -252,7 +252,37 @@ O Messages consome `messages.otp-requested.v2` com ACK manual e prefetch 1, usan
 4. Em falha de gravação, retenta após 1, 2 e 4 segundos, respeitando a validade; se esgotar as tentativas, fecha a conexão para reentrega. Uma confirmação perdida é segura graças às restrições únicas.
 5. Eventos inválidos são encaminhados para a fila durável `messages.otp-requested.v2.dlq` com confirmação do broker. Somente ID válido do evento, tipo e motivo são registrados, nunca o corpo original.
 
-O job ainda **não envia e-mail** nem descriptografa o código. O próximo worker de entrega deverá validar a expiração e autenticidade AES-GCM, descriptografar apenas em memória, chamar o provedor e registrar o resultado; deve também tratar a idempotência do provedor. A idempotência do consumidor garante um job por desafio, não entrega de e-mail exatamente uma vez. Não há novos envs para o consumidor.
+O consumidor não envia e-mail nem descriptografa o código. O worker independente abaixo é responsável por essas operações. Não há novos envs para o consumidor.
+
+### Worker de entrega de OTP (Resend)
+
+O serviço `messages-worker` usa o mesmo banco do Messages e a API HTTPS do [Resend](https://resend.com/docs/api-reference/emails/send-email). Adicione em `services/.env`:
+
+```dotenv
+RESEND_API_KEY=re_sua_chave
+RESEND_FROM_EMAIL="Pedeo <login@seu-dominio.com>"
+# Reutilize a MESMA OTP_DELIVERY_KEY configurada em Users.
+```
+
+Crie uma chave com permissão de envio no Resend, verifique seu domínio e use um remetente desse domínio. Nunca comite os valores reais. A chave de hash de OTP continua exclusiva de Users; não é fornecida ao worker. Sem as duas variáveis Resend, a entrega fica desativada (consumer e API continuam funcionando); configuração parcial ou chave de entrega inválida falha na inicialização.
+
+```sh
+cd services
+docker compose up -d --build
+docker compose logs -f messages-worker
+```
+
+A migração `messages/migrations/00003_otp_email_delivery.sql` adiciona o contador de processamento, a próxima tentativa, o ID de mensagem retornado pelo Resend e o motivo de descarte. O worker consulta um job por segundo por instância:
+
+1. Seleciona um job pendente com `FOR UPDATE SKIP LOCKED`, mantendo o lock apenas durante a transação de entrega (requisição HTTP limitada a 5 segundos e à validade restante).
+2. Descarta jobs expirados e valida a autenticidade AES-GCM usando os dados associados do evento (desafio, e-mail e expiração). Descriptografa o código de seis dígitos somente em memória.
+3. Envia um e-mail de texto em português. Usa `Idempotency-Key: pedeo/otp/<challenge_id>` para manter o mesmo identificador e payload em todas as tentativas. O Resend mantém chaves por 24 horas; o desafio expira em 5 minutos.
+4. Após resposta positiva com ID do Resend, registra `sent_at` e `resend_message_id` atomicamente. `sent_at` significa aceitação pelo provedor, não entrega na caixa de entrada.
+5. Falhas temporárias (rede, timeout, 429, 5xx e conflito concorrente de idempotência) resultam em backoff exponencial de 1 a 30 segundos (ou `Retry-After` maior), limitado à validade. Rejeições permanentes, envelope inválido e expiração são descartados com motivo. Não registra código, endereço ou resposta bruta do provedor nos logs.
+
+Mantenha a mesma chave de entrega, conta Resend, remetente e template durante a vida de desafios pendentes. Uma alteração no payload com a mesma chave de idempotência pode ser recusada pelo provedor; não se gera outra chave para contornar. Se a resposta do provedor se perder ou o commit falhar, o worker retenta com a chave original enquanto o desafio estiver válido. A aceitação remota pode ser ambígua quando o desafio expira; não se envia um novo e-mail após a expiração. Webhooks de entrega e verificação de OTP não fazem parte desta etapa.
+
+Para validar localmente, solicite um OTP para um endereço de teste após configurar o Resend. Em CI, a API de e-mail é simulada, sem credenciais ou envios reais.
 
 
 ## Consultar a saúde

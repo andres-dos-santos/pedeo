@@ -7,6 +7,8 @@
     "start": "node dist/server.js",
     "build": "tsc",
     "dev": "node --watch server.ts",
+    "worker:dev": "node --watch worker.ts",
+    "worker:start": "node dist/worker.js",
     "test": "tsc -p tsconfig.test.json && node --test \"tests/**/*.test.ts\"",
     "lint": "biome ci .",
     "lint:fix": "biome check --write .",

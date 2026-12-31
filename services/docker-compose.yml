@@ -160,6 +160,25 @@ services:
     ports:
       - "127.0.0.1:8081:8080"
 
+  messages-worker:
+    build:
+      context: ./messages
+      target: dev
+    init: true
+    depends_on:
+      messages-migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *messages-db
+      OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+    volumes:
+      - ./messages/src:/app/src:ro
+      - ./messages/worker.ts:/app/worker.ts:ro
+      - ./messages/tsconfig.json:/app/tsconfig.json:ro
+    command: ["npm", "run", "worker:dev"]
+
   users-migrate:
     build:
       context: ./users
