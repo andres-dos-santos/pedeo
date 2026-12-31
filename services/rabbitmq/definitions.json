@@ -8,6 +8,15 @@
       "auto_delete": false,
       "internal": false,
       "arguments": {}
+    },
+    {
+      "name": "users.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
     }
   ],
   "queues": [
@@ -28,6 +37,15 @@
       "arguments": {
         "x-queue-type": "classic"
       }
+    },
+    {
+      "name": "messages.otp-requested",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     }
   ],
   "bindings": [
@@ -37,6 +55,14 @@
       "destination": "messages.order-created",
       "destination_type": "queue",
       "routing_key": "order.created.v1",
+      "arguments": {}
+    },
+    {
+      "source": "users.events",
+      "vhost": "/",
+      "destination": "messages.otp-requested",
+      "destination_type": "queue",
+      "routing_key": "otp.requested.v1",
       "arguments": {}
     }
   ]

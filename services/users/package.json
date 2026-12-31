@@ -10,11 +10,14 @@
     "test": "tsc -p tsconfig.test.json && node --test \"tests/**/*.test.ts\"",
     "lint": "biome ci .",
     "lint:fix": "biome check --write .",
-    "format": "biome format --write ."
+    "format": "biome format --write .",
+    "worker:dev": "node --watch worker.ts",
+    "worker:start": "node dist/worker.js"
   },
   "dependencies": {
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^5.2.6",
+    "amqplib": "^0.10.9",
     "fastify": "^5.12.10",
     "jose": "^6.3.1",
     "pg": "^8.23.1"
@@ -22,6 +25,7 @@
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
     "@biomejs/biome": "2.6.12",
+    "@types/amqplib": "^0.10.8",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "ajv": "^8.20.0",

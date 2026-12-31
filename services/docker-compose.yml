@@ -200,6 +200,25 @@ services:
     ports:
       - "127.0.0.1:8082:8080"
 
+  users-worker:
+    build:
+      context: ./users
+      target: dev
+    init: true
+    depends_on:
+      users-migrate:
+        condition: service_completed_successfully
+      rabbitmq-init:
+        condition: service_completed_successfully
+    environment:
+      <<: [*users-db, *rabbitmq-credentials]
+      RABBITMQ_HOST: rabbitmq
+    volumes:
+      - ./users/src:/app/src:ro
+      - ./users/worker.ts:/app/worker.ts:ro
+      - ./users/tsconfig.json:/app/tsconfig.json:ro
+    command: ["npm", "run", "worker:dev"]
+
 volumes:
   postgres_data:
   rabbitmq_data:

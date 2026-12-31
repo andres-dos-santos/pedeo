@@ -19,7 +19,7 @@ USER node
 CMD ["npm", "run", "dev"]
 
 FROM deps AS build
-COPY tsconfig.json server.ts ./
+COPY tsconfig.json server.ts worker.ts ./
 COPY src ./src
 RUN npm run build
 

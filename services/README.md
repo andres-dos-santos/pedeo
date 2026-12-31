@@ -30,7 +30,7 @@ docker compose ps rabbitmq
 
 Abra o [painel de gerenciamento](http://127.0.0.1:15672) com `RABBITMQ_DEFAULT_USER` e `RABBITMQ_DEFAULT_PASS` do arquivo `.env`. O endereço AMQP é `127.0.0.1:5672` no computador e `rabbitmq:5672` na rede do Compose. O health check verifica se o broker está em execução e se aceita conexões nas portas configuradas.
 
-O volume `rabbitmq_data` mantém os dados após `docker compose down`. O usuário inicial é criado na primeira inicialização do volume. Alterar o arquivo `.env` depois disso não troca a senha no broker. O worker continua apenas consultando o PostgreSQL.
+O volume `rabbitmq_data` mantém os dados após `docker compose down`. O usuário inicial é criado na primeira inicialização do volume. Alterar o arquivo `.env` depois disso não troca a senha no broker. Os workers mantêm eventos pendentes no PostgreSQL enquanto o broker está indisponível.
 
 ### Roteamento de pedidos
 
@@ -205,7 +205,43 @@ Contrato do evento:
 - Identidade do evento: UUID gerado pelo PostgreSQL.
 - Estado: pendente enquanto `published_at` for nulo. O índice parcial atende futuras consultas de polling.
 
-Nesta fase, não existe worker de Users, publicação no RabbitMQ, geração/validação do código OTP, criação de conta ou envio de e-mail. A reversão da migração 2 apaga a outbox, mas preserva a tabela de usuários. Antes de abrir a rota para tráfego público, configure limites de requisição para evitar acúmulo de eventos e abuso, e defina retenção de dados pessoais. Os testes SQL e a chamada HTTP real no CI usam somente dados descartáveis.
+Nesta fase, o worker publica solicitações de OTP; ainda não existe geração/validação do código OTP, criação de conta, consumidor de OTP ou envio de e-mail. A reversão da migração 2 apaga a outbox, mas preserva a tabela de usuários. Antes de abrir a rota para tráfego público, configure limites de requisição para evitar acúmulo de eventos e abuso, e defina retenção de dados pessoais. Os testes SQL e a chamada HTTP real no CI usam somente dados descartáveis.
+
+## Worker de Users (relay da outbox de OTP)
+
+O processo `users-worker` é independente da API Users. O Compose aguarda as migrações de Users e a importação das definições do RabbitMQ. Não é necessário criar filas manualmente nem configurar novas credenciais no Compose. Para executar somente Users e o worker:
+
+```sh
+sh postgres/setup.sh
+docker compose up --build -d users users-worker
+docker compose logs -f users-worker
+```
+
+Se estiver atualizando um volume RabbitMQ já existente, reimporte as definições sem apagar dados com `docker compose run --rm --no-deps rabbitmq-init` após o broker estar saudável.
+
+Fora do Compose, use `npm run worker:dev` em desenvolvimento ou `npm run build && npm run worker:start` para o JavaScript compilado. O worker usa as mesmas variáveis PostgreSQL de Users e `RABBITMQ_HOST`, `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` (porta opcional `RABBITMQ_PORT`, padrão 5672). O transporte AMQP sem TLS é para a rede interna local; não exponha a porta publicamente.
+
+O worker consulta a tabela `user_outbox` a cada segundo após o término do lote anterior, em ordem de `occurred_at, id`, usando o índice parcial e limite de 10 eventos por consulta. Cada evento é revalidado com `FOR UPDATE SKIP LOCKED` em uma transação PostgreSQL; réplicas concorrentes não processam a mesma linha simultaneamente. A publicação usa uma conexão persistente com heartbeat, um canal de confirmação, mensagens persistentes e a flag `mandatory`. O evento continua pendente se a publicação for devolvida, rejeitada, expirar sem confirmação ou se o broker estiver indisponível. O worker tenta novamente no próximo ciclo, sem registrar o e-mail ou o payload em logs. Um lote interrompido por falha deixa os demais eventos para a próxima tentativa. Um evento permanentemente inválido no início da fila pode atrasar os demais; política de backoff e dead-letter para eventos irrecuperáveis fica para uma etapa posterior.
+
+Somente após confirmação positiva e roteamento, o worker grava `published_at` e confirma a transação. Se o processo cair após a confirmação do broker e antes do commit, o mesmo evento pode ser entregue novamente. Portanto, a semântica é **at-least-once** (não exactly-once); o futuro consumidor deve deduplicar pelo `event_id`. O worker não autentica usuários e não envia e-mails.
+
+### Evento `otp.requested.v1` no RabbitMQ
+
+| Campo | Valor |
+| --- | --- |
+| Exchange | `users.events` (topic, durável) |
+| Routing key | `otp.requested.v1` |
+| Queue | `messages.otp-requested` (durável) |
+| Content type | `application/json` |
+| Message ID | UUID da outbox |
+
+Corpo da mensagem:
+
+```json
+{"event_id":"00000000-0000-4000-8000-000000000001","event_type":"otp.requested.v1","occurred_at":"2026-12-31T12:00:00.000Z","payload":{"email":"user@example.com"}}
+```
+
+No desenvolvimento, abra o [painel do RabbitMQ](http://127.0.0.1:15672) e selecione **Queues and Streams → messages.otp-requested**. As mensagens ficam na fila até o futuro consumidor de Messages processá-las. O evento não é um código OTP. `published_at` indica publicação confirmada no broker, não envio de e-mail. Não use dados pessoais reais ao inspecionar a fila; defina política de retenção antes de produção.
 
 ## Consultar a saúde
 
