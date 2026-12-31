@@ -1,6 +1,8 @@
 import { buildApp } from './src/adapters/in/http.ts'
 import { runConsumer } from './src/adapters/in/orders.ts'
+import { runOtpConsumer } from './src/adapters/in/otp.ts'
 import { notificationStore } from './src/adapters/out/notifications.ts'
+import { otpEmailStore } from './src/adapters/out/otp-email-jobs.ts'
 import { databaseConfig, openDatabase } from './src/adapters/out/postgres.ts'
 
 const {
@@ -12,15 +14,16 @@ if (!hostname || !username || !password) throw new Error('Missing RabbitMQ confi
 const app = await buildApp(process.env.APP_ENV, true)
 const pool = await openDatabase(databaseConfig(process.env))
 const shutdown = new AbortController()
-const consumer = runConsumer(
-  { hostname, username, password, heartbeat: 10 },
-  notificationStore(pool),
-  shutdown.signal
-)
+const broker = { hostname, username, password, heartbeat: 10 }
+const orderConsumer = runConsumer(broker, notificationStore(pool), shutdown.signal)
+const otpConsumer = runOtpConsumer(broker, otpEmailStore(pool), shutdown.signal)
 app.addHook('onClose', async () => {
   shutdown.abort()
-  await consumer
-  await pool.end()
+  try {
+    await Promise.all([orderConsumer, otpConsumer])
+  } finally {
+    await pool.end()
+  }
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

@@ -179,7 +179,7 @@ OTP_HASH_KEY=<64 caracteres hexadecimais aleatórios>
 OTP_DELIVERY_KEY=<outros 64 caracteres hexadecimais aleatórios>
 ```
 
-Execute `openssl rand -hex 32` separadamente para cada chave. Nunca comite os valores, use uma chave para os dois propósitos ou distribua a chave de hash para Messages. O futuro consumidor de e-mail precisará somente da chave de entrega. Sem uma das chaves, a rota de OTP retorna HTTP 503; as outras rotas continuam disponíveis. Chaves informadas com formato inválido ou iguais são rejeitadas na inicialização. Mantenha as chaves estáveis durante a validade dos desafios; uma política de rotação com versões fica para uma etapa posterior.
+Execute `openssl rand -hex 32` separadamente para cada chave. Nunca comite os valores, use uma chave para os dois propósitos ou distribua a chave de hash para Messages. O futuro worker de entrega de e-mail precisará somente da chave de entrega. O consumidor atual não necessita de nenhuma das chaves. Sem uma das chaves, a rota de OTP retorna HTTP 503; as outras rotas continuam disponíveis. Chaves informadas com formato inválido ou iguais são rejeitadas na inicialização. Mantenha as chaves estáveis durante a validade dos desafios; uma política de rotação com versões fica para uma etapa posterior.
 
 Envie somente o e-mail do cliente:
 
@@ -240,7 +240,20 @@ Corpo ilustrativo (valores criptográficos são placeholders, não credenciais):
 {"event_id":"00000000-0000-4000-8000-000000000002","event_type":"otp.requested.v2","occurred_at":"2026-12-31T12:00:00.000Z","payload":{"challenge_id":"00000000-0000-4000-8000-000000000001","email":"user@example.com","expires_at":"2026-12-31T12:05:00.000Z","delivery":{"algorithm":"A256GCM","iv":"BASE64_IV","ciphertext":"BASE64_CIPHERTEXT","tag":"BASE64_TAG"}}}
 ```
 
-A fila antiga `messages.otp-requested` e os registros históricos são preservados. Não há consumidor para nenhuma versão nesta etapa. Confira apenas dados de teste pelo [painel do RabbitMQ](http://127.0.0.1:15672). `published_at` indica publicação confirmada, não envio de e-mail. Defina retenção de dados pessoais e eventos publicados/descartados antes de produção.
+A fila antiga `messages.otp-requested` e os registros históricos são preservados; apenas a versão v2 é consumida. Confira apenas dados de teste pelo [painel do RabbitMQ](http://127.0.0.1:15672). `published_at` indica publicação confirmada, não envio de e-mail. Defina retenção de dados pessoais e eventos publicados/descartados antes de produção.
+
+### Consumidor idempotente de OTP (Messages)
+
+O Messages consome `messages.otp-requested.v2` com ACK manual e prefetch 1, usando as mesmas variáveis de conexão RabbitMQ e PostgreSQL existentes. A migração `messages/migrations/00002_otp_email_jobs.sql` cria `public.otp_email_jobs`, com chaves únicas de evento e desafio, endereço, validade, envelope cifrado e campos `sent_at` e `discarded_at` inicialmente nulos.
+
+1. Valida o contrato v2, as propriedades AMQP e a validade absoluta do desafio.
+2. Insere o job de e-mail cifrado de forma idempotente; o banco revalida a expiração.
+3. Confirma a entrega ao RabbitMQ somente após persistir, detectar duplicidade ou identificar expiração.
+4. Em falha de gravação, retenta após 1, 2 e 4 segundos, respeitando a validade; se esgotar as tentativas, fecha a conexão para reentrega. Uma confirmação perdida é segura graças às restrições únicas.
+5. Eventos inválidos são encaminhados para a fila durável `messages.otp-requested.v2.dlq` com confirmação do broker. Somente ID válido do evento, tipo e motivo são registrados, nunca o corpo original.
+
+O job ainda **não envia e-mail** nem descriptografa o código. O próximo worker de entrega deverá validar a expiração e autenticidade AES-GCM, descriptografar apenas em memória, chamar o provedor e registrar o resultado; deve também tratar a idempotência do provedor. A idempotência do consumidor garante um job por desafio, não entrega de e-mail exatamente uma vez. Não há novos envs para o consumidor.
+
 
 ## Consultar a saúde
 

@@ -105,6 +105,25 @@ jobs:
           sql < users/tests/migrations.sql
           sql < users/tests/outbox-migration.sql
           sql < users/tests/otp-challenge-migration.sql
+      - name: Test Messages OTP job migrations
+        working-directory: services
+        run: |
+          docker compose build messages-migrate
+          migrate() {
+            docker compose run --rm --no-deps messages-migrate "$@"
+          }
+          sql() {
+            docker compose exec -T postgres sh -c 'PGPASSWORD="$MESSAGES_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U messages_app -d pedeo_messages'
+          }
+          migrate up-to 1
+          migrate up
+          migrate up
+          sql < messages/tests/otp-email-jobs-migration.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.otp_email_jobs') IS NULL")" = t
+          test "$(sql <<< "SELECT to_regclass('public.notification_jobs') IS NOT NULL")" = t
+          migrate up
+          sql < messages/tests/otp-email-jobs-migration.sql
       - name: Verify service connections using production builds
         working-directory: services
         run: |
@@ -144,11 +163,11 @@ jobs:
               "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pedeo_$service' AND usename = '${service}_app' AND backend_type = 'client backend'")
             test "$sessions" -gt 0
           done
-      - name: Verify protected OTP outbox retries and expired events are discarded
+      - name: Verify OTP outbox, consumer recovery, idempotency and expired events
         working-directory: services
         run: |
           source .env
-          trap 'docker compose logs --tail 50 users-worker rabbitmq' ERR
+          trap 'docker compose logs --tail 50 users-worker rabbitmq messages' ERR
           sql() {
             docker compose exec -T postgres sh -c 'PGPASSWORD="$USERS_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U users_app -d pedeo_users'
           }
@@ -171,11 +190,49 @@ jobs:
             sleep 1
           done
           test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$event_id' AND published_at IS NOT NULL")" = 1
-          curl -fsS --user "$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS" \
-            -H 'Content-Type: application/json' \
-            -d '{"count":10,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' \
-            http://127.0.0.1:15672/api/queues/%2F/messages.otp-requested.v2/get > otp-messages.json
-          jq -e --arg id "$event_id" --arg challenge "$challenge_id" 'any(.[]; .routing_key == "otp.requested.v2" and .properties.delivery_mode == 2 and .properties.message_id == $id and (.properties.expiration | tonumber) > 0 and (.payload | fromjson | .event_id == $id and .event_type == "otp.requested.v2" and .payload.challenge_id == $challenge and .payload.email == "otp-ci@example.com" and .payload.delivery.algorithm == "A256GCM" and (.payload | has("code") | not)))' otp-messages.json
+          messages_sql() {
+            docker compose exec -T postgres sh -c 'PGPASSWORD="$MESSAGES_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U messages_app -d pedeo_messages'
+          }
+          job_count() {
+            messages_sql <<< "SELECT count(*) FROM public.otp_email_jobs WHERE event_id = '$event_id' AND challenge_id = '$challenge_id' AND email = 'otp-ci@example.com' AND delivery->>'algorithm' = 'A256GCM' AND expires_at - occurred_at = interval '5 minutes' AND sent_at IS NULL AND discarded_at IS NULL"
+          }
+          for attempt in $(seq 1 30); do
+            if test "$(job_count)" = 1; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(job_count)" = 1
+          test "$(messages_sql <<< "SELECT delivery FROM public.otp_email_jobs WHERE event_id = '$event_id'")" = "$(sql <<< "SELECT payload->'delivery' FROM public.user_outbox WHERE id = '$event_id'")"
+          # Replay the exact envelope and a second event ID for the same challenge.
+          event_body=$(sql <<< "SELECT jsonb_build_object('event_id', id, 'event_type', event_type, 'occurred_at', to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), 'payload', payload) FROM public.user_outbox WHERE id = '$event_id'")
+          publish() {
+            jq -n --argjson event "$1" '{properties:{message_id:$event.event_id,type:"otp.requested.v2",content_type:"application/json",delivery_mode:2},routing_key:"otp.requested.v2",payload:($event|tojson),payload_encoding:"string"}' |
+              curl -fsS --user "$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS" \
+                -H 'Content-Type: application/json' --data-binary @- \
+                http://127.0.0.1:15672/api/exchanges/%2F/users.events/publish | jq -e '.routed'
+          }
+          publish "$event_body"
+          publish "$(jq '.event_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"' <<< "$event_body")"
+          # A structurally valid but expired event must be discarded even without broker TTL.
+          publish "$(jq '.event_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc" | .payload.challenge_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd" | .occurred_at = "2000-01-01T00:00:00.000Z" | .payload.expires_at = "2000-01-01T00:05:00.000Z"' <<< "$event_body")"
+          # A malformed body follows the replays through the single consumer; only metadata reaches the DLQ.
+          publish '{"event_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","email":"fake@example.com","code":"123456"}'
+          for attempt in $(seq 1 30); do
+            curl -fsS --user "$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS" \
+              -H 'Content-Type: application/json' \
+              -d '{"count":10,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' \
+              http://127.0.0.1:15672/api/queues/%2F/messages.otp-requested.v2.dlq/get > otp-invalid.json
+            jq -e 'all(.[]; (.payload | fromjson | .event_id == "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"))' otp-invalid.json
+            if jq -e 'any(.[]; .properties.delivery_mode == 2 and (.payload | fromjson | . == {event_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",event_type:"otp.requested.v2",reason:"invalid-event"}))' otp-invalid.json; then
+              break
+            fi
+            sleep 1
+          done
+          jq -e 'any(.[]; .properties.delivery_mode == 2 and (.payload | fromjson | . == {event_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",event_type:"otp.requested.v2",reason:"invalid-event"}))' otp-invalid.json
+          test "$(messages_sql <<< "SELECT count(*) FROM public.otp_email_jobs WHERE challenge_id = '$challenge_id'")" = 1
+          test "$(messages_sql <<< "SELECT count(*) FROM public.otp_email_jobs WHERE event_id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'")" = 0
+          test "$(job_count)" = 1
           # Force the second write to fail on the disposable database, then check atomic rollback.
           sql <<< "ALTER TABLE public.user_outbox ADD CONSTRAINT ci_reject_otp CHECK (event_type <> 'otp.requested.v2' OR payload->>'email' <> 'rollback-ci@example.com') NOT VALID"
           rejected=$(curl -sS -o rejected-response.json -w '%{http_code}' -X POST http://localhost:8082/auth/otp/request \
