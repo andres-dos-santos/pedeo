@@ -5,38 +5,7 @@ import {
   type SignInWithGoogle
 } from '../../application/sign-in-with-google.ts'
 
-const envelope = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['data', 'metadata', 'error']
-}
-const metadata = { type: 'object', additionalProperties: false }
-const nullObject = { type: 'object', nullable: true, enum: [null] }
-
-function failure(code: string, message: string) {
-  return { data: null, metadata: {}, error: { code, message } }
-}
-
-function errorResponse(code: string, message: string) {
-  return {
-    ...envelope,
-    description: message,
-    properties: {
-      data: nullObject,
-      metadata,
-      error: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['code', 'message'],
-        properties: {
-          code: { type: 'string', enum: [code] },
-          message: { type: 'string' }
-        }
-      }
-    },
-    example: failure(code, message)
-  }
-}
+import { envelope, errorResponse, failure, metadata, nullObject, success } from './http-response.ts'
 
 export function registerGoogleAuth(
   app: FastifyInstance,
@@ -137,7 +106,7 @@ export function registerGoogleAuth(
       try {
         const data = await signIn.execute(request.body.idToken)
 
-        return reply.code(200).send({ data, metadata: {}, error: null })
+        return reply.code(200).send(success(data))
       } catch (error) {
         if (error instanceof InvalidGoogleToken) {
           return reply.code(401).send(failure('invalid_google_token', 'Invalid Google ID token.'))

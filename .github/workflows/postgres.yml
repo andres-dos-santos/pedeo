@@ -73,7 +73,7 @@ jobs:
           test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NULL")" = t
           test "$(sql <<< "SELECT to_regclass('public.orders') IS NOT NULL")" = t
           migrate up
-      - name: Test Users migrations and Google identity uniqueness
+      - name: Test Users migrations, Google identity uniqueness and pending OTP events
         working-directory: services
         run: |
           docker compose build users-migrate
@@ -83,13 +83,20 @@ jobs:
           sql() {
             docker compose exec -T postgres sh -c 'PGPASSWORD="$USERS_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U users_app -d pedeo_users'
           }
-          migrate up
-          migrate up
+          migrate up-to 1
+          migrate up-to 1
           sql < users/tests/migrations.sql
+          migrate up
+          migrate up
+          sql < users/tests/outbox-migration.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.user_outbox') IS NULL")" = t
+          test "$(sql <<< "SELECT to_regclass('public.users') IS NOT NULL")" = t
           migrate down
           test "$(sql <<< "SELECT to_regclass('public.users') IS NULL")" = t
           migrate up
           sql < users/tests/migrations.sql
+          sql < users/tests/outbox-migration.sql
       - name: Verify service connections using production builds
         working-directory: services
         run: |
@@ -122,6 +129,21 @@ jobs:
               "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pedeo_$service' AND usename = '${service}_app' AND backend_type = 'client backend'")
             test "$sessions" -gt 0
           done
+      - name: Verify OTP accepts only after storing a pending outbox event
+        working-directory: services
+        run: |
+          code=$(curl -sS -o otp-response.json -w '%{http_code}' -X POST http://localhost:8082/auth/otp/request \
+            -H 'Content-Type: application/json' -d '{"email":"otp-ci@example.com"}')
+          test "$code" = 202
+          jq -e '. == {data: {status: "accepted"}, metadata: {}, error: null}' otp-response.json
+          count=$(docker compose exec -T postgres sh -c 'PGPASSWORD="$USERS_PASSWORD" psql -X -At -v ON_ERROR_STOP=1 -h postgres -U users_app -d pedeo_users' <<'SQL'
+          SELECT count(*) FROM public.user_outbox
+          WHERE event_type = 'otp.requested.v1'
+            AND payload = '{"email":"otp-ci@example.com"}'::jsonb
+            AND published_at IS NULL;
+          SQL
+          )
+          test "$count" = 1
       - name: Verify order outbox atomicity, concurrency, and safe retries
         working-directory: services
         run: node orders/tests/create-order.mjs

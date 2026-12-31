@@ -170,6 +170,43 @@ Erros seguem o envelope padrão: HTTP 400 para corpo inválido, 401 para ID toke
 
 Veja [Swagger de Users](http://localhost:8082/docs/) para o contrato da rota.
 
+## Solicitar autenticação por OTP (Users — fase 1)
+
+Envie somente o e-mail do cliente:
+
+```sh
+curl -i http://localhost:8082/auth/otp/request \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"user@example.com"}'
+```
+
+HTTP 202:
+
+```json
+{"data":{"status":"accepted"},"metadata":{},"error":null}
+```
+
+A rota valida um endereço ASCII convencional, preserva a parte local e normaliza o domínio para minúsculas. A resposta é a mesma independentemente da existência de um usuário. Ela só confirma que a solicitação foi gravada em PostgreSQL, não que um OTP ou e-mail foi enviado. Repetir a solicitação cria um novo evento. Entradas inválidas retornam HTTP 400; falhas internas retornam 500. Não há variáveis adicionais para esta fase.
+
+A migração `users/migrations/00002_create_user_outbox.sql` é aplicada pelo mesmo `users-migrate` do Compose. Para conferir os eventos pendentes em um ambiente local de teste:
+
+```sql
+SELECT id, event_type, payload, occurred_at, published_at
+FROM public.user_outbox
+WHERE published_at IS NULL
+ORDER BY occurred_at, id;
+```
+
+Contrato do evento:
+
+- Produtor: Users.
+- Tipo: `otp.requested.v1` (versão 1).
+- Payload: `{"email":"user@example.com"}`.
+- Identidade do evento: UUID gerado pelo PostgreSQL.
+- Estado: pendente enquanto `published_at` for nulo. O índice parcial atende futuras consultas de polling.
+
+Nesta fase, não existe worker de Users, publicação no RabbitMQ, geração/validação do código OTP, criação de conta ou envio de e-mail. A reversão da migração 2 apaga a outbox, mas preserva a tabela de usuários. Antes de abrir a rota para tráfego público, configure limites de requisição para evitar acúmulo de eventos e abuso, e defina retenção de dados pessoais. Os testes SQL e a chamada HTTP real no CI usam somente dados descartáveis.
+
 ## Consultar a saúde
 
 Na interface, abra **GET /health**, selecione **Try it out** e **Execute**. A consulta de saúde é pública, sem parâmetros, corpo ou efeitos colaterais. O retorno HTTP 200 em JSON confirma que o processo atende HTTP. A rota não verifica banco de dados ou filas.

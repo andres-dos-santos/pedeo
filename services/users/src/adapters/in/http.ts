@@ -1,16 +1,12 @@
 import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import Fastify from 'fastify'
+import type { RequestOtp } from '../../application/request-otp.ts'
 import type { SignInWithGoogle } from '../../application/sign-in-with-google.ts'
 import { registerGoogleAuth } from './google-auth.ts'
 
-function success<T>(data: T) {
-  return { data, metadata: {}, error: null }
-}
-
-function failure(code: string, message: string) {
-  return { data: null, metadata: {}, error: { code, message } }
-}
+import { failure, success } from './http-response.ts'
+import { registerOtpAuth } from './otp-auth.ts'
 
 export function docsEnabled(environment?: string) {
   return environment === 'development'
@@ -19,7 +15,8 @@ export function docsEnabled(environment?: string) {
 export async function buildApp(
   environment?: string,
   logger = false,
-  signIn?: Pick<SignInWithGoogle, 'execute'>
+  signIn?: Pick<SignInWithGoogle, 'execute'>,
+  requestOtp?: Pick<RequestOtp, 'execute'>
 ) {
   const app = Fastify({ logger })
 
@@ -102,6 +99,7 @@ export async function buildApp(
   )
 
   registerGoogleAuth(app, signIn)
+  registerOtpAuth(app, requestOtp)
 
   return app
 }
