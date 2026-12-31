@@ -170,7 +170,16 @@ Erros seguem o envelope padrão: HTTP 400 para corpo inválido, 401 para ID toke
 
 Veja [Swagger de Users](http://localhost:8082/docs/) para o contrato da rota.
 
-## Solicitar autenticação por OTP (Users — fase 1)
+## Solicitar autenticação por OTP (Users — desafios e relay)
+
+Configure duas chaves independentes em `services/.env` (ou no ambiente do processo):
+
+```dotenv
+OTP_HASH_KEY=<64 caracteres hexadecimais aleatórios>
+OTP_DELIVERY_KEY=<outros 64 caracteres hexadecimais aleatórios>
+```
+
+Execute `openssl rand -hex 32` separadamente para cada chave. Nunca comite os valores, use uma chave para os dois propósitos ou distribua a chave de hash para Messages. O futuro consumidor de e-mail precisará somente da chave de entrega. Sem uma das chaves, a rota de OTP retorna HTTP 503; as outras rotas continuam disponíveis. Chaves informadas com formato inválido ou iguais são rejeitadas na inicialização. Mantenha as chaves estáveis durante a validade dos desafios; uma política de rotação com versões fica para uma etapa posterior.
 
 Envie somente o e-mail do cliente:
 
@@ -183,65 +192,55 @@ curl -i http://localhost:8082/auth/otp/request \
 HTTP 202:
 
 ```json
-{"data":{"status":"accepted"},"metadata":{},"error":null}
+{"data":{"status":"accepted","challengeId":"00000000-0000-4000-8000-000000000001","expiresAt":"2026-12-31T12:05:00.000Z"},"metadata":{},"error":null}
 ```
 
-A rota valida um endereço ASCII convencional, preserva a parte local e normaliza o domínio para minúsculas. A resposta é a mesma independentemente da existência de um usuário. Ela só confirma que a solicitação foi gravada em PostgreSQL, não que um OTP ou e-mail foi enviado. Repetir a solicitação cria um novo evento. Entradas inválidas retornam HTTP 400; falhas internas retornam 500. Não há variáveis adicionais para esta fase.
+A rota valida um endereço ASCII convencional, preserva a parte local e normaliza o domínio para minúsculas. A resposta informa o identificador do desafio e a expiração, sem retornar o código, digest ou ciphertext. Não consulta contas existentes. O desafio usa um código de seis dígitos gerado por `crypto.randomInt`, com validade de cinco minutos; a API grava o desafio e o evento na mesma transação PostgreSQL. Se uma gravação falhar, a outra é revertida. Solicitações repetidas criam desafios distintos. A entrega de e-mail, verificação, criação de conta e emissão de JWT por OTP ainda não existem.
 
-A migração `users/migrations/00002_create_user_outbox.sql` é aplicada pelo mesmo `users-migrate` do Compose. Para conferir os eventos pendentes em um ambiente local de teste:
+A migração `users/migrations/00003_create_otp_challenges.sql` cria `public.otp_challenges`, com digest HMAC-SHA-256, contador de tentativas iniciado em zero (a coluna admite 0–5), expiração e `used_at` inicialmente nulo. A futura verificação deve comparar o digest em tempo constante, validar expiração e incrementar tentativas/consumir o desafio atomicamente. A limitação de solicitações e tentativas por endereço/IP deve ser implementada antes de abrir o login ao público. A restrição da coluna não equivale à implementação da verificação.
 
-```sql
-SELECT id, event_type, payload, occurred_at, published_at
-FROM public.user_outbox
-WHERE published_at IS NULL
-ORDER BY occurred_at, id;
-```
+O código em claro não é gravado na tabela ou outbox, retornado ao cliente ou escrito nos logs. Para a futura verificação, o digest hexadecimal é HMAC-SHA-256 de UTF-8 `JSON.stringify(["pedeo.otp.verify.v1", challengeId, email, code])`, com a chave `OTP_HASH_KEY` decodificada de hex. Para a entrega, o código é cifrado com AES-256-GCM, IV aleatório de 12 bytes e tag de 16 bytes; IV, ciphertext e tag usam base64. A AAD é o UTF-8 de `JSON.stringify(["pedeo.otp.delivery.v1", challengeId, email, expiresAt])`, usando exatamente os valores do payload. Isso vincula o ciphertext ao desafio, endereço e validade. O worker não conhece as chaves nem precisa descriptografar o evento.
 
-Contrato do evento:
+A migração também estende a outbox com `expires_at`, `discarded_at` e `discard_reason`. A reversão da migração 3 é bloqueada enquanto existirem desafios, eventos v2 ou registros descartados, para evitar reativar solicitações antigas; teste o downgrade apenas em um banco descartável vazio desses dados.
 
-- Produtor: Users.
-- Tipo: `otp.requested.v1` (versão 1).
-- Payload: `{"email":"user@example.com"}`.
-- Identidade do evento: UUID gerado pelo PostgreSQL.
-- Estado: pendente enquanto `published_at` for nulo. O índice parcial atende futuras consultas de polling.
+## Worker de Users
 
-Nesta fase, o worker publica solicitações de OTP; ainda não existe geração/validação do código OTP, criação de conta, consumidor de OTP ou envio de e-mail. A reversão da migração 2 apaga a outbox, mas preserva a tabela de usuários. Antes de abrir a rota para tráfego público, configure limites de requisição para evitar acúmulo de eventos e abuso, e defina retenção de dados pessoais. Os testes SQL e a chamada HTTP real no CI usam somente dados descartáveis.
-
-## Worker de Users (relay da outbox de OTP)
-
-O processo `users-worker` é independente da API Users. O Compose aguarda as migrações de Users e a importação das definições do RabbitMQ. Não é necessário criar filas manualmente nem configurar novas credenciais no Compose. Para executar somente Users e o worker:
+O processo `users-worker` é independente da API Users. Atualize a API e o worker juntos ao aplicar a migração 3 e a nova topologia, para que eventos v2 só usem o relay com expiração. O Compose aguarda as migrações e a importação das definições RabbitMQ. Execute:
 
 ```sh
 sh postgres/setup.sh
+# Configure OTP_HASH_KEY e OTP_DELIVERY_KEY conforme explicado acima.
 docker compose up --build -d users users-worker
 docker compose logs -f users-worker
 ```
 
-Se estiver atualizando um volume RabbitMQ já existente, reimporte as definições sem apagar dados com `docker compose run --rm --no-deps rabbitmq-init` após o broker estar saudável.
+Se estiver atualizando um volume RabbitMQ já existente, reimporte as definições com `docker compose run --rm --no-deps rabbitmq-init` após o broker estar saudável. Não apague volumes ou filas.
 
 Fora do Compose, use `npm run worker:dev` em desenvolvimento ou `npm run build && npm run worker:start` para o JavaScript compilado. O worker usa as mesmas variáveis PostgreSQL de Users e `RABBITMQ_HOST`, `RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS` (porta opcional `RABBITMQ_PORT`, padrão 5672). O transporte AMQP sem TLS é para a rede interna local; não exponha a porta publicamente.
 
-O worker consulta a tabela `user_outbox` a cada segundo após o término do lote anterior, em ordem de `occurred_at, id`, usando o índice parcial e limite de 10 eventos por consulta. Cada evento é revalidado com `FOR UPDATE SKIP LOCKED` em uma transação PostgreSQL; réplicas concorrentes não processam a mesma linha simultaneamente. A publicação usa uma conexão persistente com heartbeat, um canal de confirmação, mensagens persistentes e a flag `mandatory`. O evento continua pendente se a publicação for devolvida, rejeitada, expirar sem confirmação ou se o broker estiver indisponível. O worker tenta novamente no próximo ciclo, sem registrar o e-mail ou o payload em logs. Um lote interrompido por falha deixa os demais eventos para a próxima tentativa. Um evento permanentemente inválido no início da fila pode atrasar os demais; política de backoff e dead-letter para eventos irrecuperáveis fica para uma etapa posterior.
+A cada segundo após um lote, o worker consulta até dez eventos pendentes e revalida cada um com `FOR UPDATE SKIP LOCKED`. Eventos OTP expirados recebem `discarded_at` e `discard_reason='expired'` sem publicação. Eventos legados `otp.requested.v1` que contêm apenas o e-mail recebem `discard_reason='legacy_otp_request'` em vez de serem confundidos com desafios válidos. O estado publicado é reservado a confirmações positivas do broker.
 
-Somente após confirmação positiva e roteamento, o worker grava `published_at` e confirma a transação. Se o processo cair após a confirmação do broker e antes do commit, o mesmo evento pode ser entregue novamente. Portanto, a semântica é **at-least-once** (não exactly-once); o futuro consumidor deve deduplicar pelo `event_id`. O worker não autentica usuários e não envia e-mails.
+Para eventos válidos, publica mensagens persistentes e mandatory por canal de confirmação. A mensagem recebe TTL relativo ao tempo restante de validade do desafio. Em falha do broker, o evento fica pendente para nova tentativa, até expirar. O consumidor futuro precisa conferir `expires_at` novamente imediatamente antes de enviar o e-mail, mesmo após o TTL do broker. O worker não registra endereços ou payloads em logs. Um evento não expirável permanentemente inválido pode atrasar os demais; política de backoff e dead-letter fica para depois.
 
-### Evento `otp.requested.v1` no RabbitMQ
+A semântica é **at-least-once**: se o processo cair depois da confirmação do RabbitMQ e antes do commit PostgreSQL, o evento pode ser entregue novamente. O consumidor futuro deve deduplicar pelo `event_id`.
+
+### Evento de entrega `otp.requested.v2`
 
 | Campo | Valor |
 | --- | --- |
 | Exchange | `users.events` (topic, durável) |
-| Routing key | `otp.requested.v1` |
-| Queue | `messages.otp-requested` (durável) |
+| Routing key | `otp.requested.v2` |
+| Queue | `messages.otp-requested.v2` (durável, separada da v1) |
 | Content type | `application/json` |
 | Message ID | UUID da outbox |
 
-Corpo da mensagem:
+Corpo ilustrativo (valores criptográficos são placeholders, não credenciais):
 
 ```json
-{"event_id":"00000000-0000-4000-8000-000000000001","event_type":"otp.requested.v1","occurred_at":"2026-12-31T12:00:00.000Z","payload":{"email":"user@example.com"}}
+{"event_id":"00000000-0000-4000-8000-000000000002","event_type":"otp.requested.v2","occurred_at":"2026-12-31T12:00:00.000Z","payload":{"challenge_id":"00000000-0000-4000-8000-000000000001","email":"user@example.com","expires_at":"2026-12-31T12:05:00.000Z","delivery":{"algorithm":"A256GCM","iv":"BASE64_IV","ciphertext":"BASE64_CIPHERTEXT","tag":"BASE64_TAG"}}}
 ```
 
-No desenvolvimento, abra o [painel do RabbitMQ](http://127.0.0.1:15672) e selecione **Queues and Streams → messages.otp-requested**. As mensagens ficam na fila até o futuro consumidor de Messages processá-las. O evento não é um código OTP. `published_at` indica publicação confirmada no broker, não envio de e-mail. Não use dados pessoais reais ao inspecionar a fila; defina política de retenção antes de produção.
+A fila antiga `messages.otp-requested` e os registros históricos são preservados. Não há consumidor para nenhuma versão nesta etapa. Confira apenas dados de teste pelo [painel do RabbitMQ](http://127.0.0.1:15672). `published_at` indica publicação confirmada, não envio de e-mail. Defina retenção de dados pessoais e eventos publicados/descartados antes de produção.
 
 ## Consultar a saúde
 

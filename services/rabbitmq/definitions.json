@@ -46,6 +46,15 @@
       "arguments": {
         "x-queue-type": "classic"
       }
+    },
+    {
+      "name": "messages.otp-requested.v2",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     }
   ],
   "bindings": [
@@ -63,6 +72,14 @@
       "destination": "messages.otp-requested",
       "destination_type": "queue",
       "routing_key": "otp.requested.v1",
+      "arguments": {}
+    },
+    {
+      "source": "users.events",
+      "vhost": "/",
+      "destination": "messages.otp-requested.v2",
+      "destination_type": "queue",
+      "routing_key": "otp.requested.v2",
       "arguments": {}
     }
   ]

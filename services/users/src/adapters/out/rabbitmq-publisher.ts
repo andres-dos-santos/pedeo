@@ -151,6 +151,11 @@ export class RabbitMqPublisher implements UserEventPublisher {
     event: UserOutboxEvent,
     signal: AbortSignal
   ): Promise<void> {
+    // Recheck after connection setup. A message's TTL is relative to enqueue time;
+    // the future consumer also needs to check the absolute payload expiry before delivery.
+    const remainingMs = event.expiresAt ? event.expiresAt.getTime() - Date.now() : null
+    if (remainingMs !== null && remainingMs <= 0) throw new Error('Outbox event expired')
+
     const body = Buffer.from(
       JSON.stringify({
         event_id: event.id,
@@ -202,7 +207,8 @@ export class RabbitMqPublisher implements UserEventPublisher {
             messageId: event.id,
             type: event.eventType,
             contentType: 'application/json',
-            timestamp: Math.floor(event.occurredAt.getTime() / 1000)
+            timestamp: Math.floor(event.occurredAt.getTime() / 1000),
+            ...(remainingMs !== null ? { expiration: String(remainingMs) } : {})
           },
           (error) => finish(error ? new Error('RabbitMQ did not confirm message') : undefined)
         )

@@ -2,12 +2,18 @@ export type UserOutboxEvent = {
   id: string
   eventType: string
   occurredAt: Date
+  expiresAt: Date | null
   payload: Record<string, unknown>
 }
 
+export type DeliveryOutcome = 'published' | 'discarded' | 'skipped'
+
 export interface PendingUserOutbox {
   pendingIds(limit: number): Promise<string[]>
-  withPending(id: string, deliver: (event: UserOutboxEvent) => Promise<void>): Promise<boolean>
+  withPending(
+    id: string,
+    deliver: (event: UserOutboxEvent) => Promise<void>
+  ): Promise<DeliveryOutcome>
 }
 
 export interface UserEventPublisher {
@@ -27,6 +33,7 @@ export class RelayUserOutbox {
     signal.throwIfAborted()
     const ids = await this.store.pendingIds(limit)
     const published: string[] = []
+    const discarded: string[] = []
 
     for (const id of ids) {
       if (signal.aborted) break
@@ -37,14 +44,15 @@ export class RelayUserOutbox {
           await this.publisher.publish(event, signal)
         })
 
-        if (delivered) published.push(id)
+        if (delivered === 'published') published.push(id)
+        if (delivered === 'discarded') discarded.push(id)
       } catch {
         // Retry in the next poll rather than starting many connections during an outage.
         // Do not log the exception or payload, which may contain personal data.
-        return { published, failedId: id }
+        return { published, discarded, failedId: id }
       }
     }
 
-    return { published, failedId: null }
+    return { published, discarded, failedId: null }
   }
 }

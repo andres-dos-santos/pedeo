@@ -16,6 +16,7 @@ export async function runOutboxWorker(
     try {
       const result = await relay.poll(batchSize, signal)
       for (const id of result.published) logger.info(`Outbox published event_id=${id}`)
+      for (const id of result.discarded) logger.info(`Outbox discarded event_id=${id}`)
       if (result.failedId && !signal.aborted) {
         logger.warn(`Outbox delivery failed event_id=${result.failedId}; will retry`)
       }

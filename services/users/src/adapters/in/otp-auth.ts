@@ -3,7 +3,11 @@ import type { RequestOtp } from '../../application/request-otp.ts'
 import { InvalidOtpEmail } from '../../domain/otp-email.ts'
 import { envelope, errorResponse, failure, metadata, nullObject, success } from './http-response.ts'
 
-const accepted = { status: 'accepted' } as const
+const acceptedExample = {
+  status: 'accepted',
+  challengeId: '00000000-0000-4000-8000-000000000001',
+  expiresAt: '2026-12-31T12:05:00.000Z'
+}
 
 export function registerOtpAuth(app: FastifyInstance, requestOtp?: Pick<RequestOtp, 'execute'>) {
   app.post<{ Body: { email: string } }>(
@@ -30,7 +34,7 @@ export function registerOtpAuth(app: FastifyInstance, requestOtp?: Pick<RequestO
         tags: ['Autenticação'],
         summary: 'Solicita autenticação por OTP',
         description:
-          'Registra uma solicitação pendente na outbox de Users. Aceita endereços de e-mail ASCII convencionais, independentemente da existência de uma conta. Nesta fase não gera OTP, não envia e-mail e não autentica o usuário. Solicitações repetidas criam eventos distintos.',
+          'Cria um desafio OTP válido por cinco minutos e um evento de entrega protegido na mesma transação. Aceita endereços ASCII independentemente da existência de uma conta. A confirmação não indica envio de e-mail nem autenticação. Novas solicitações criam desafios distintos.',
         security: [],
         body: {
           type: 'object',
@@ -51,18 +55,22 @@ export function registerOtpAuth(app: FastifyInstance, requestOtp?: Pick<RequestO
         response: {
           202: {
             ...envelope,
-            description: 'Solicitação gravada na outbox. Não confirma entrega.',
+            description: 'Desafio e evento gravados atomicamente. Não confirma entrega.',
             properties: {
               metadata,
               error: nullObject,
               data: {
                 type: 'object',
                 additionalProperties: false,
-                required: ['status'],
-                properties: { status: { type: 'string', enum: ['accepted'] } }
+                required: ['status', 'challengeId', 'expiresAt'],
+                properties: {
+                  status: { type: 'string', enum: ['accepted'] },
+                  challengeId: { type: 'string', format: 'uuid' },
+                  expiresAt: { type: 'string', format: 'date-time' }
+                }
               }
             },
-            example: success(accepted)
+            example: success(acceptedExample)
           },
           400: errorResponse('invalid_request', 'Invalid request.'),
           413: errorResponse('invalid_request', 'Invalid request.'),
@@ -80,9 +88,9 @@ export function registerOtpAuth(app: FastifyInstance, requestOtp?: Pick<RequestO
       }
 
       try {
-        await requestOtp.execute(request.body.email)
+        const result = await requestOtp.execute(request.body.email)
 
-        return reply.code(202).send(success(accepted))
+        return reply.code(202).send(success(result))
       } catch (error) {
         if (error instanceof InvalidOtpEmail) {
           return reply.code(400).send(failure('invalid_request', 'Invalid request.'))

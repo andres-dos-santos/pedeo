@@ -13,8 +13,9 @@ const env = {
 const config = rabbitmqConfig(env)
 const event: UserOutboxEvent = {
   id: '00000000-0000-4000-8000-000000000001',
-  eventType: 'otp.requested.v1',
+  eventType: 'otp.requested.v2',
   occurredAt: new Date('2026-12-31T12:00:00Z'),
+  expiresAt: new Date(Date.now() + 300000),
   payload: { email: 'user@example.com' }
 }
 const signal = new AbortController().signal
@@ -102,6 +103,7 @@ test('publishes durable mandatory messages with stable ID and event envelope onl
   assert.equal(send.key, event.eventType)
   assert.equal(send.options.mandatory, true)
   assert.equal(send.options.persistent, true)
+  assert.ok(Number(send.options.expiration) > 0 && Number(send.options.expiration) <= 300000)
   assert.equal(send.options.messageId, event.id)
   assert.equal(send.options.contentType, 'application/json')
   assert.deepEqual(JSON.parse(send.body.toString()), {
@@ -259,5 +261,16 @@ test('closes a connection that finishes setup after cancellation', async () => {
   finishConnection(connection.asModel())
   await closed
   assert.equal(connection.closes, 1)
+  assert.equal(connection.channel.sent.length, 0)
+})
+
+test('refuses an expired event before sending any AMQP message', async () => {
+  const connection = new FakeConnection()
+  const publisher = new RabbitMqPublisher(config, async () => connection.asModel())
+
+  await assert.rejects(
+    publisher.publish({ ...event, expiresAt: new Date(Date.now() - 1) }, signal),
+    /publication failed/
+  )
   assert.equal(connection.channel.sent.length, 0)
 })

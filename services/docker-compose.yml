@@ -190,6 +190,8 @@ services:
       <<: *users-db
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       JWT_SECRET: ${JWT_SECRET:-}
+      OTP_HASH_KEY: ${OTP_HASH_KEY:-}
+      OTP_DELIVERY_KEY: ${OTP_DELIVERY_KEY:-}
     volumes:
       - ./users/src:/app/src:ro
       - ./users/server.ts:/app/server.ts:ro

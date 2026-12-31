@@ -87,9 +87,15 @@ jobs:
           migrate up-to 1
           migrate up-to 1
           sql < users/tests/migrations.sql
-          migrate up
-          migrate up
+          migrate up-to 2
+          migrate up-to 2
           sql < users/tests/outbox-migration.sql
+          migrate up
+          migrate up
+          sql < users/tests/otp-challenge-migration.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.otp_challenges') IS NULL")" = t
+          test "$(sql <<< "SELECT to_regclass('public.user_outbox') IS NOT NULL")" = t
           migrate down
           test "$(sql <<< "SELECT to_regclass('public.user_outbox') IS NULL")" = t
           test "$(sql <<< "SELECT to_regclass('public.users') IS NOT NULL")" = t
@@ -98,9 +104,12 @@ jobs:
           migrate up
           sql < users/tests/migrations.sql
           sql < users/tests/outbox-migration.sql
+          sql < users/tests/otp-challenge-migration.sql
       - name: Verify service connections using production builds
         working-directory: services
         run: |
+          # Generate separate, disposable secrets only for the CI environment.
+          printf '\nOTP_HASH_KEY=%s\nOTP_DELIVERY_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
           cat > ci.yml <<'YAML'
           services:
             orders:
@@ -135,7 +144,7 @@ jobs:
               "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pedeo_$service' AND usename = '${service}_app' AND backend_type = 'client backend'")
             test "$sessions" -gt 0
           done
-      - name: Verify OTP outbox retries after RabbitMQ outage
+      - name: Verify protected OTP outbox retries and expired events are discarded
         working-directory: services
         run: |
           source .env
@@ -147,11 +156,13 @@ jobs:
           code=$(curl -sS -o otp-response.json -w '%{http_code}' -X POST http://localhost:8082/auth/otp/request \
             -H 'Content-Type: application/json' -d '{"email":"otp-ci@example.com"}')
           test "$code" = 202
-          jq -e '. == {data: {status: "accepted"}, metadata: {}, error: null}' otp-response.json
-          event_id=$(sql <<< "SELECT id FROM public.user_outbox WHERE event_type = 'otp.requested.v1' AND payload = '{\"email\":\"otp-ci@example.com\"}'::jsonb")
+          jq -e '.metadata == {} and .error == null and .data.status == "accepted" and (.data | keys | sort) == ["challengeId","expiresAt","status"]' otp-response.json
+          challenge_id=$(jq -r '.data.challengeId' otp-response.json)
+          test "$(sql <<< "SELECT count(*) FROM public.otp_challenges WHERE id = '$challenge_id' AND email = 'otp-ci@example.com' AND length(code_hash) = 64 AND attempts = 0 AND used_at IS NULL AND expires_at - created_at = interval '5 minutes'")" = 1
+          event_id=$(sql <<< "SELECT id FROM public.user_outbox WHERE event_type = 'otp.requested.v2' AND payload->>'challenge_id' = '$challenge_id' AND payload->'delivery'->>'algorithm' = 'A256GCM' AND NOT (payload ? 'code')")
           test -n "$event_id"
           sleep 3
-          test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$event_id' AND published_at IS NULL")" = 1
+          test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$event_id' AND published_at IS NULL AND discarded_at IS NULL")" = 1
           docker compose up -d --wait rabbitmq
           for attempt in $(seq 1 30); do
             if test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$event_id' AND published_at IS NOT NULL")" = 1; then
@@ -163,8 +174,27 @@ jobs:
           curl -fsS --user "$RABBITMQ_DEFAULT_USER:$RABBITMQ_DEFAULT_PASS" \
             -H 'Content-Type: application/json' \
             -d '{"count":10,"ackmode":"ack_requeue_false","encoding":"auto","truncate":50000}' \
-            http://127.0.0.1:15672/api/queues/%2F/messages.otp-requested/get > otp-messages.json
-          jq -e --arg id "$event_id" 'any(.[]; .routing_key == "otp.requested.v1" and .properties.delivery_mode == 2 and .properties.message_id == $id and (.payload | fromjson | .event_id == $id and .event_type == "otp.requested.v1" and .payload == {"email":"otp-ci@example.com"}))' otp-messages.json
+            http://127.0.0.1:15672/api/queues/%2F/messages.otp-requested.v2/get > otp-messages.json
+          jq -e --arg id "$event_id" --arg challenge "$challenge_id" 'any(.[]; .routing_key == "otp.requested.v2" and .properties.delivery_mode == 2 and .properties.message_id == $id and (.properties.expiration | tonumber) > 0 and (.payload | fromjson | .event_id == $id and .event_type == "otp.requested.v2" and .payload.challenge_id == $challenge and .payload.email == "otp-ci@example.com" and .payload.delivery.algorithm == "A256GCM" and (.payload | has("code") | not)))' otp-messages.json
+          # Force the second write to fail on the disposable database, then check atomic rollback.
+          sql <<< "ALTER TABLE public.user_outbox ADD CONSTRAINT ci_reject_otp CHECK (event_type <> 'otp.requested.v2' OR payload->>'email' <> 'rollback-ci@example.com') NOT VALID"
+          rejected=$(curl -sS -o rejected-response.json -w '%{http_code}' -X POST http://localhost:8082/auth/otp/request \
+            -H 'Content-Type: application/json' -d '{"email":"rollback-ci@example.com"}')
+          test "$rejected" = 500
+          test "$(sql <<< "SELECT count(*) FROM public.otp_challenges WHERE email = 'rollback-ci@example.com'")" = 0
+          test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE payload->>'email' = 'rollback-ci@example.com'")" = 0
+          sql <<< "ALTER TABLE public.user_outbox DROP CONSTRAINT ci_reject_otp"
+          # A synthetic expired event and an old email-only event must not be sent.
+          expired_id=$(sql <<< "INSERT INTO public.user_outbox (event_type, payload, occurred_at, expires_at) VALUES ('otp.requested.v2', '{}', now() - interval '6 minutes', now() - interval '1 minute') RETURNING id" | head -n 1)
+          legacy_id=$(sql <<< "INSERT INTO public.user_outbox (event_type, payload) VALUES ('otp.requested.v1', '{}') RETURNING id" | head -n 1)
+          for attempt in $(seq 1 15); do
+            if test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id IN ('$expired_id', '$legacy_id') AND discarded_at IS NOT NULL AND published_at IS NULL")" = 2; then
+              break
+            fi
+            sleep 1
+          done
+          test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$expired_id' AND discard_reason = 'expired' AND published_at IS NULL")" = 1
+          test "$(sql <<< "SELECT count(*) FROM public.user_outbox WHERE id = '$legacy_id' AND discard_reason = 'legacy_otp_request' AND published_at IS NULL")" = 1
       - name: Verify order outbox atomicity, concurrency, and safe retries
         working-directory: services
         run: node orders/tests/create-order.mjs
