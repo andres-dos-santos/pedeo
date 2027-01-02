@@ -6,27 +6,28 @@ DECLARE
     second_id uuid;
     other_id uuid;
 BEGIN
-    INSERT INTO users (google_subject, email, name)
-    VALUES ('test-google-subject', 'original@example.com', 'Original')
+    INSERT INTO users (provider, provider_subject, email, name)
+    VALUES ('google', 'test-subject', 'original@example.com', 'Original')
     RETURNING id INTO first_id;
 
-    INSERT INTO users (google_subject, email, name)
-    VALUES ('test-google-subject', 'new@example.com', 'Updated')
-    ON CONFLICT (google_subject) DO UPDATE
-    SET email = EXCLUDED.email, name = EXCLUDED.name, updated_at = now()
+    INSERT INTO users (provider, provider_subject, email, name, image_url)
+    VALUES ('google', 'test-subject', 'new@example.com', 'Updated', 'https://example.com/avatar.jpg')
+    ON CONFLICT (provider, provider_subject) DO UPDATE
+    SET email = EXCLUDED.email, name = EXCLUDED.name, image_url = EXCLUDED.image_url, updated_at = now()
     RETURNING id INTO second_id;
 
     IF first_id <> second_id THEN
         RAISE EXCEPTION 'Repeated Google login generated a different user';
     END IF;
     IF NOT EXISTS (
-        SELECT 1 FROM users WHERE id = first_id AND email = 'new@example.com' AND name = 'Updated'
+        SELECT 1 FROM users WHERE id = first_id AND email = 'new@example.com'
+            AND name = 'Updated' AND image_url = 'https://example.com/avatar.jpg'
     ) THEN
         RAISE EXCEPTION 'Updated Google profile was not persisted';
     END IF;
 
-    INSERT INTO users (google_subject, email, name)
-    VALUES ('different-google-subject', 'new@example.com', NULL)
+    INSERT INTO users (provider, provider_subject, email)
+    VALUES ('google', 'different-subject', 'new@example.com')
     RETURNING id INTO other_id;
 
     IF other_id = first_id THEN
@@ -34,11 +35,13 @@ BEGIN
     END IF;
 
     BEGIN
-        INSERT INTO users (google_subject, email) VALUES ('test-google-subject', 'duplicate@example.com');
+        INSERT INTO users (provider, provider_subject, email) VALUES ('google', 'test-subject', 'duplicate@example.com');
         RAISE EXCEPTION 'Duplicate Google subject was accepted';
     EXCEPTION WHEN unique_violation THEN
         NULL;
     END;
+
+    INSERT INTO users (provider, provider_subject, email) VALUES ('ios', 'test-subject', 'new@example.com');
 END $$;
 
 ROLLBACK;

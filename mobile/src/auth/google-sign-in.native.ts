@@ -1,48 +1,25 @@
-import Constants from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
 import { Platform } from 'react-native';
+import type { OneTapSuccessData } from 'react-native-nitro-google-signin';
 
-import {
-  exchangeGoogleIdToken,
-  type GoogleSession,
-  GoogleSignInError,
-} from './users-api';
+import type { GoogleAuthSession } from '@/auth/session';
+import { AuthError, usersModel } from '@/models/users';
 
-function getUsersApiUrl(): URL {
-  const localHost = Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1';
-  const configuredUrl = process.env.EXPO_PUBLIC_USERS_API_URL?.trim();
-  const apiUrl = configuredUrl || (__DEV__ ? `http://${localHost}:8082` : '');
-  const configError =
-    'Configure EXPO_PUBLIC_USERS_API_URL with the Users API URL.';
-
-  let url: URL;
-  try {
-    url = new URL(apiUrl);
-  } catch {
-    throw new GoogleSignInError(configError);
-  }
-
-  if (!url.hostname || (url.protocol !== 'https:' && (!__DEV__ || url.protocol !== 'http:'))) {
-    throw new GoogleSignInError(configError);
-  }
-  return url;
-}
-
-export async function signInWithGoogle(): Promise<GoogleSession | null> {
-  if (Constants.expoGoConfig) {
-    throw new GoogleSignInError(
-      'Open Pedeo in a development build to sign in with Google.',
+export async function signInWithGoogle(): Promise<GoogleAuthSession | null> {
+  if (isRunningInExpoGo()) {
+    throw new AuthError(
+      'Abra a versão de desenvolvimento do Pedeo para entrar com o Google.',
     );
   }
 
   const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
   const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim();
   if (!webClientId || (Platform.OS === 'ios' && !iosClientId)) {
-    throw new GoogleSignInError(
-      'Configure the Google OAuth client IDs for this app to sign in.',
+    throw new AuthError(
+      'Configure os IDs de cliente OAuth do Google para habilitar o login neste aplicativo.',
     );
   }
 
-  const usersApiUrl = getUsersApiUrl();
   const {
     GoogleOneTapSignIn,
     isErrorWithCode,
@@ -50,22 +27,31 @@ export async function signInWithGoogle(): Promise<GoogleSession | null> {
     statusCodes,
   } = await import('react-native-nitro-google-signin');
 
-  let idToken: string | null;
+  let credential: OneTapSuccessData | null;
   try {
     GoogleOneTapSignIn.configure({ webClientId, iosClientId });
     await GoogleOneTapSignIn.checkPlayServices();
     const response = await GoogleOneTapSignIn.presentExplicitSignIn();
     if (response.type === 'cancelled') return null;
-    idToken = isSuccessResponse(response) ? response.data.idToken : null;
+    credential = isSuccessResponse(response) ? response.data : null;
   } catch (error) {
     if (isErrorWithCode(error) && error.code === statusCodes.SIGN_IN_CANCELLED)
       return null;
     throw error;
   }
 
-  if (!idToken)
-    throw new GoogleSignInError(
-      'Google did not return a sign-in credential. Try again.',
+  if (!credential?.idToken)
+    throw new AuthError(
+      'O Google não retornou uma credencial de acesso. Tente novamente.',
     );
-  return exchangeGoogleIdToken(usersApiUrl, idToken);
+  const session = await usersModel.exchangeGoogleIdToken(credential.idToken);
+  const profile = credential.user;
+  return {
+    ...session,
+    user: {
+      ...session.user,
+      name: profile.name?.trim() || session.user.name,
+      photoUrl: profile.photo?.trim() || null,
+    },
+  };
 }

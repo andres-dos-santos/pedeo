@@ -34,7 +34,7 @@ func run() error {
 		port = "8080"
 	}
 
-	handler, err := newHandler(os.Getenv("APP_ENV"), postgres.Orders{DB: db})
+	handler, err := newHandler(os.Getenv("APP_ENV"), postgres.Orders{DB: db}, os.Getenv("JWT_SECRET"))
 	if err != nil {
 		return err
 	}

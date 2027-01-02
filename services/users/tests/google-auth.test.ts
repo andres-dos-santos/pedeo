@@ -27,7 +27,12 @@ const sampleUser = {
   email: 'user@example.com',
   name: 'Example'
 }
-const identity = { subject: 'google123', email: sampleUser.email, name: sampleUser.name }
+const identity = {
+  subject: 'google123',
+  email: sampleUser.email,
+  name: sampleUser.name,
+  imageUrl: 'https://example.com/avatar.jpg'
+}
 
 const { publicKey, privateKey } = await generateKeyPair('RS256')
 const jwk = { ...(await exportJWK(publicKey)), kid: 'test-key', alg: 'RS256' }
@@ -43,6 +48,7 @@ function signedToken(overrides: JWTPayload = {}, key = privateKey) {
     email: identity.email,
     email_verified: true,
     name: identity.name,
+    picture: identity.imageUrl,
     iat: now,
     exp: now + 3600,
     ...overrides
@@ -53,8 +59,9 @@ function signedToken(overrides: JWTPayload = {}, key = privateKey) {
 
 test('authenticates only verified signed Google identity claims', async () => {
   assert.deepEqual(await verifier.verify(await signedToken()), identity)
-  const googleWithoutName = await verifier.verify(await signedToken({ name: undefined }))
-  assert.equal(googleWithoutName.name, null)
+  const minimal = await verifier.verify(await signedToken({ name: undefined, picture: undefined }))
+  assert.equal(minimal.name, null)
+  assert.equal(minimal.imageUrl, null)
 })
 
 test('rejects malformed tokens and invalid claims or signature', async () => {

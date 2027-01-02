@@ -1,4 +1,11 @@
-import { createCipheriv, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto'
+import {
+  createCipheriv,
+  createHmac,
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual
+} from 'node:crypto'
 import type { OtpSecrets } from '../../application/request-otp.ts'
 import type { OtpContext } from '../../domain/otp-challenge.ts'
 
@@ -20,7 +27,11 @@ export function otpConfig(env: NodeJS.ProcessEnv): OtpKeys | undefined {
 }
 
 // Keep the authentication digest separate from the reversible delivery ciphertext.
-export function hashOtpCode(hashKey: Buffer, context: OtpContext, code: string) {
+export function hashOtpCode(
+  hashKey: Buffer,
+  context: Pick<OtpContext, 'challengeId' | 'email'>,
+  code: string
+) {
   return createHmac('sha256', hashKey)
     .update(JSON.stringify(['pedeo.otp.verify.v1', context.challengeId, context.email, code]))
     .digest('hex')
@@ -54,6 +65,11 @@ export class CryptoOtpSecrets implements OtpSecrets {
 
   newId() {
     return randomUUID()
+  }
+
+  matches(challengeId: string, email: string, code: string, storedHash: string) {
+    const digest = hashOtpCode(this.keys.hashKey, { challengeId, email }, code)
+    return timingSafeEqual(Buffer.from(digest, 'hex'), Buffer.from(storedHash, 'hex'))
   }
 
   protect(context: OtpContext) {

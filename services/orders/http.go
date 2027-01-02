@@ -18,10 +18,14 @@ func docsEnabled(environment string) bool {
 	return environment == "development"
 }
 
-func newHandler(environment string, store application.Store) (http.Handler, error) {
-	mux := http.NewServeMux()
+func newHandler(environment string, store application.Store, jwtSecret string) (http.Handler, error) {
+	sessions, err := httpapi.NewCustomerSessions(jwtSecret)
+	if err != nil {
+		return nil, err
+	}
 
-	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}))
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /orders", httpapi.CreateOrder(application.CreateOrder{Store: store}, sessions))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		httpapi.Success(w, http.StatusOK, map[string]string{"service": "orders", "status": "ok"})
 	})

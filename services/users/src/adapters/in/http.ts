@@ -1,8 +1,13 @@
 import swagger from '@fastify/swagger'
 import swaggerUI from '@fastify/swagger-ui'
 import Fastify from 'fastify'
+import type { RegisterDevice } from '../../application/register-device.ts'
 import type { RequestOtp } from '../../application/request-otp.ts'
+import type { SaveAddress } from '../../application/save-address.ts'
 import type { SignInWithGoogle } from '../../application/sign-in-with-google.ts'
+import type { VerifyOtp } from '../../application/verify-otp.ts'
+import { registerAddresses } from './addresses.ts'
+import { registerDevices } from './devices.ts'
 import { registerGoogleAuth } from './google-auth.ts'
 
 import { failure, success } from './http-response.ts'
@@ -16,7 +21,10 @@ export async function buildApp(
   environment?: string,
   logger = false,
   signIn?: Pick<SignInWithGoogle, 'execute'>,
-  requestOtp?: Pick<RequestOtp, 'execute'>
+  requestOtp?: Pick<RequestOtp, 'execute'>,
+  verifyOtp?: Pick<VerifyOtp, 'execute'>,
+  deviceRegistration?: Pick<RegisterDevice, 'execute'>,
+  saveAddress?: Pick<SaveAddress, 'execute'>
 ) {
   const app = Fastify({ logger })
 
@@ -43,7 +51,10 @@ export async function buildApp(
           version: '0.2.0',
           description: 'API do serviço de usuários do Pedeo.'
         },
-        servers: [{ url: '/', description: 'Instância atual' }]
+        servers: [{ url: '/', description: 'Instância atual' }],
+        components: {
+          securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } }
+        }
       }
     })
     await app.register(swaggerUI, {
@@ -99,7 +110,9 @@ export async function buildApp(
   )
 
   registerGoogleAuth(app, signIn)
-  registerOtpAuth(app, requestOtp)
+  registerOtpAuth(app, requestOtp, verifyOtp)
+  registerDevices(app, deviceRegistration)
+  registerAddresses(app, saveAddress)
 
   return app
 }

@@ -31,7 +31,7 @@ func get(t *testing.T, h http.Handler, path string, status int) *httptest.Respon
 }
 
 func TestProductionHidesDocsButKeepsHealth(t *testing.T) {
-	h, err := newHandler("production", nil)
+	h, err := newHandler("production", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestProductionHidesDocsButKeepsHealth(t *testing.T) {
 }
 
 func TestPublishedRoutesAndHealthContract(t *testing.T) {
-	h, err := newHandler("development", nil)
+	h, err := newHandler("development", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestPublishedRoutesAndHealthContract(t *testing.T) {
 }
 
 func TestRoutingFailures(t *testing.T) {
-	h, err := newHandler("production", nil)
+	h, err := newHandler("production", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}

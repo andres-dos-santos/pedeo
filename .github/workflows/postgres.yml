@@ -6,6 +6,7 @@ on:
       - services/orders/**
       - services/messages/**
       - services/users/**
+      - services/store/**
       - services/docker-compose.yml
       - services/postgres/**
       - services/rabbitmq/**
@@ -28,15 +29,16 @@ jobs:
           sh postgres/setup.sh
           docker compose config --quiet
           docker compose up -d --wait postgres
+          docker compose run --rm --no-deps store-db-init
           source .env
           query() {
             local key="${1^^}_PASSWORD"
             docker compose exec -T -e PGPASSWORD="${!key}" postgres \
               psql -h postgres -U "${1}_app" -d "pedeo_$2" -At -v ON_ERROR_STOP=1 -c "$3"
           }
-          for service in orders messages users; do
+          for service in orders messages users store; do
             query "$service" "$service" 'CREATE TABLE probe (id int); INSERT INTO probe VALUES (42);'
-            for target in orders messages users; do
+            for target in orders messages users store; do
               if [[ "$service" != "$target" ]]; then
                 if result=$(query "$service" "$target" 'SELECT 1' 2>&1); then
                   echo "Unexpected access from $service to $target"
@@ -47,7 +49,7 @@ jobs:
             done
           done
           docker compose up -d --force-recreate --wait postgres
-          for service in orders messages users; do
+          for service in orders messages users store; do
             test "$(query "$service" "$service" 'SELECT id FROM probe')" = 42
           done
       - name: Test Orders migrations on the disposable database
@@ -70,11 +72,21 @@ jobs:
           migrate status
           sql < orders/tests/migrations.sql
           test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NOT NULL")" = t
+          test "$(sql <<< "SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='delivery')")" = t
+          migrate down
+          test "$(sql <<< "SELECT EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='delivery')")" = f
           migrate down
           test "$(sql <<< "SELECT to_regclass('public.order_outbox') IS NULL")" = t
           test "$(sql <<< "SELECT to_regclass('public.orders') IS NOT NULL")" = t
           migrate up
-      - name: Test Users migrations, Google identity uniqueness and pending OTP events
+      - name: Test Store migrations and HTTP persistence
+        working-directory: services
+        run: |
+          docker compose run --rm --build --no-deps store-migrate up
+          docker compose run --rm --no-deps store-migrate down
+          docker compose run --rm --no-deps store-migrate up
+          docker compose run --rm --build --no-deps store node tests/store-postgres.mjs
+      - name: Test Users migrations, devices, provider identity uniqueness and pending OTP events
         working-directory: services
         run: |
           docker compose build users-migrate
@@ -93,6 +105,15 @@ jobs:
           migrate up
           migrate up
           sql < users/tests/otp-challenge-migration.sql
+          sql < users/tests/devices-migration.sql
+          sql < users/tests/addresses-migration.sql
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.addresses') IS NULL")" = t
+          migrate down
+          test "$(sql <<< "SELECT count(*) FROM information_schema.columns WHERE table_name = 'devices' AND column_name = 'notification_permission'")" = 0
+          migrate down
+          test "$(sql <<< "SELECT to_regclass('public.devices') IS NULL")" = t
+          test "$(sql <<< "SELECT to_regclass('public.otp_challenges') IS NOT NULL")" = t
           migrate down
           test "$(sql <<< "SELECT to_regclass('public.otp_challenges') IS NULL")" = t
           test "$(sql <<< "SELECT to_regclass('public.user_outbox') IS NOT NULL")" = t
@@ -105,6 +126,11 @@ jobs:
           sql < users/tests/migrations.sql
           sql < users/tests/outbox-migration.sql
           sql < users/tests/otp-challenge-migration.sql
+          sql < users/tests/devices-migration.sql
+          sql < users/tests/addresses-migration.sql
+      - name: Verify OTP authentication and device registration with PostgreSQL
+        working-directory: services
+        run: docker compose run --build --rm --no-deps users node tests/verify-otp-postgres.mjs
       - name: Test Messages OTP job migrations
         working-directory: services
         run: |
@@ -136,7 +162,7 @@ jobs:
         working-directory: services
         run: |
           # Generate separate, disposable secrets only for the CI environment.
-          printf '\nOTP_HASH_KEY=%s\nOTP_DELIVERY_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
+          printf '\nOTP_HASH_KEY=%s\nOTP_DELIVERY_KEY=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >> .env
           cat > ci.yml <<'YAML'
           services:
             orders:
@@ -144,6 +170,10 @@ jobs:
                 target: !reset null
               volumes: !reset []
             messages:
+              build:
+                target: !reset null
+              volumes: !reset []
+            store:
               build:
                 target: !reset null
               volumes: !reset []
@@ -167,14 +197,14 @@ jobs:
           YAML
           trap 'docker compose -f docker-compose.yml -f ci.yml logs --tail 30 orders users messages users-worker' ERR
           docker compose -f docker-compose.yml -f ci.yml up --build -d
-          declare -A names=([8080]=orders [8081]=messages [8082]=users)
-          for port in 8080 8081 8082; do
+          declare -A names=([8080]=orders [8081]=messages [8082]=users [8083]=store)
+          for port in 8080 8081 8082 8083; do
             curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --max-time 3 "http://localhost:$port/health" > health.json
             jq -e --arg name "${names[$port]}" '. == {data: {service: $name, status: "ok"}, metadata: {}, error: null}' health.json
             curl -fsS "http://localhost:$port/openapi.json" >/dev/null
             curl -fsSL "http://localhost:$port/docs/" >/dev/null
           done
-          for service in orders messages users; do
+          for service in orders messages users store; do
             sessions=$(docker compose exec -T postgres psql -U postgres -Atc \
               "SELECT count(*) FROM pg_stat_activity WHERE datname = 'pedeo_$service' AND usename = '${service}_app' AND backend_type = 'client backend'")
             test "$sessions" -gt 0

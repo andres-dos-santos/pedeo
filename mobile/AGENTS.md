@@ -29,7 +29,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - Expo Go only includes its bundled native modules. After adding a library, run `npx @expo/agent-cli status` to learn whether the app is compatible with Expo Go or needs a development build.
 - Install packages with `npx @expo/agent-cli install <package>`, never with npm, yarn, pnpm, or bun add. It resolves SDK-compatible versions.
 - Before you declare a task done, run `npx @expo/agent-cli typecheck` and `npm run lint`.
-- Run simulator smoke checks only when the change requires validation on a device. Pass `--no-screenshot` unless the user requests a screenshot.
+- For routine UI edits such as adding a button, use typecheck, lint, and focused behavior checks. Open a simulator only when the user asks or a specific native behavior requires a device. Capture screenshots only when the user asks.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies.
 
 <!-- BEGIN EXPO AGENT CLI MANAGED BLOCK -->

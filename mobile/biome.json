@@ -20,7 +20,15 @@
         "noReactNativeRawText": {
           "level": "error",
           "options": {
-            "skip": ["Button.Label", "SessionScreen.Title", "SessionScreen.Description"]
+            "skip": [
+              "Button.Label",
+              "H2",
+              "HeaderTitle",
+              "SectionTitle",
+              "BottomModal.Title",
+              "SessionScreen.Title",
+              "SessionScreen.Description"
+            ]
           }
         }
       }

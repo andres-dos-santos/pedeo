@@ -11,12 +11,13 @@ export class PostgresGoogleUsers implements GoogleUserRepository {
 
   async findOrCreate(identity: GoogleIdentity): Promise<User> {
     const result = await this.pool.query<User>(
-      `INSERT INTO users (google_subject, email, name)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (google_subject) DO UPDATE
-       SET email = EXCLUDED.email, name = EXCLUDED.name, updated_at = now()
+      `INSERT INTO public.users (provider, provider_subject, email, name, image_url)
+       VALUES ('google', $1, $2, $3, $4)
+       ON CONFLICT (provider, provider_subject) DO UPDATE
+       SET email = EXCLUDED.email, name = EXCLUDED.name,
+           image_url = EXCLUDED.image_url, updated_at = now()
        RETURNING id, email, name`,
-      [identity.subject, identity.email, identity.name]
+      [identity.subject, identity.email, identity.name, identity.imageUrl]
     )
 
     const user = result.rows[0]

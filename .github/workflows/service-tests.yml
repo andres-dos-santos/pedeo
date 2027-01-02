@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        service: [messages, users]
+        service: [messages, users, store]
     defaults:
       run:
         working-directory: services/${{ matrix.service }}

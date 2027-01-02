@@ -4,6 +4,7 @@ go 1.23
 
 require (
 	github.com/getkin/kin-openapi v0.133.0
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/lib/pq v1.12.3
 	github.com/rabbitmq/amqp091-go v1.10.0
 	github.com/swaggest/swgui v1.8.9

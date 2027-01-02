@@ -42,7 +42,8 @@ export class GoogleIdTokenVerifier implements GoogleIdentityVerifier {
       return {
         subject: payload.sub,
         email: payload.email,
-        name: typeof payload.name === 'string' && payload.name.length <= 200 ? payload.name : null
+        name: typeof payload.name === 'string' && payload.name.length <= 200 ? payload.name : null,
+        imageUrl: typeof payload.picture === 'string' && payload.picture ? payload.picture : null
       }
     } catch (error) {
       if (

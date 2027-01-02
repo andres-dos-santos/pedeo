@@ -32,6 +32,9 @@ yarn-error.*
 
 # local env files
 .env*.local
+/google-services*.json
+/GoogleService-Info*.plist
+/src/components/copy-access-token.local.tsx
 
 # typescript
 *.tsbuildinfo

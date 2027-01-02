@@ -1,17 +1,19 @@
-import {
-  createContext,
-  type Dispatch,
-  type SetStateAction,
-  useContext,
-} from 'react';
+import { createContext, useContext } from 'react';
 
-import type { GoogleSession } from './users-api';
+import type { AuthSession } from '@/models/users';
 
-export type Session = { kind: 'demo' } | ({ kind: 'google' } & GoogleSession);
+export type GoogleAuthSession = AuthSession & {
+  user: { photoUrl: string | null };
+};
+
+export type Session =
+  | { kind: 'demo'; user: { email: string } }
+  | ({ kind: 'email' } & AuthSession)
+  | ({ kind: 'google' } & GoogleAuthSession);
 
 export const SessionContext = createContext<{
   session: Session | null;
-  setSession: Dispatch<SetStateAction<Session | null>>;
+  setSession: (session: Session | null) => Promise<void>;
 } | null>(null);
 
 export function useSession() {

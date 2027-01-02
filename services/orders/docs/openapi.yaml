@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Pedeo Orders
-  version: 0.4.0
+  version: 0.6.0
   description: API do serviço de pedidos do Pedeo.
 servers:
   - url: /
@@ -28,16 +28,24 @@ paths:
     post:
       operationId: createOrder
       tags: [Pedidos]
-      summary: Registra um pedido para retirada com pagamento no balcão
+      summary: Registra um pedido para retirada ou entrega
       description: |
-        Operação pública de desenvolvimento. Não valida identidade, cardápio ou preço.
-        O servidor soma quantidade × preço unitário em centavos de real.
+        Envie o access token do Users para vincular o pedido à conta. O Orders grava o sub
+        da sessão como customer_id. Sem Authorization, o pedido é de visitante.
+        O campo customer_name identifica quem recebe o pedido.
+        Para entrega, envie delivery com o endereço completo e o frete daquele restaurante.
+        A ausência de delivery ou o valor nulo indica retirada.
+        O servidor soma quantidade × preço unitário e acrescenta o frete uma vez.
+        Preços e frete são informados pelo cliente em centavos de real.
         O estado received indica registro, sem confirmação da cozinha ou cobrança.
         A primeira criação grava o pedido e o evento order.created.v1 na mesma transação.
-        Reenvie a mesma chave e os mesmos dados após falha ou timeout. Enquanto o pedido existir,
+        Reenvie a mesma chave e os mesmos dados com a mesma conta ou como visitante, conforme o pedido original.
+        Enquanto o pedido existir,
         a chave é única no restaurante. A ordem dos itens importa, a ordem das propriedades não.
         Campos opcionais nulos equivalem à ausência. A repetição retorna o estado atual sem gravar outro evento.
-      security: []
+      security:
+        - bearerAuth: []
+        - {}
       parameters:
         - in: header
           name: Idempotency-Key
@@ -88,6 +96,20 @@ paths:
                 error:
                   code: invalid_order
                   message: Invalid order or idempotency key.
+        '401':
+          description: Credencial inválida ou expirada. Obtenha um novo access token do Users.
+          headers:
+            WWW-Authenticate:
+              schema: { type: string, enum: [Bearer] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderError' }
+              example:
+                data: null
+                metadata: {}
+                error:
+                  code: invalid_session
+                  message: Invalid or expired session.
         '409':
           description: Chave usada com dados diferentes. Recupere os dados originais antes de repetir.
           content:
@@ -122,7 +144,7 @@ paths:
                   code: unsupported_media_type
                   message: Use application/json.
         '503':
-          description: Falha de persistência ou confirmação da transação. Repita com a mesma chave e dados.
+          description: Falha de persistência ou autenticação indisponível. Repita com a mesma chave, identidade e dados após o restabelecimento do serviço.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OrderError' }
@@ -133,6 +155,12 @@ paths:
                   code: order_unavailable
                   message: Order unavailable. Retry with the same key and payload.
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token de sessão emitido pelo serviço Users.
   schemas:
     EmptyMetadata:
       type: object
@@ -178,7 +206,7 @@ components:
           properties:
             code:
               type: string
-              enum: [invalid_order, idempotency_conflict, body_too_large, unsupported_media_type, order_unavailable]
+              enum: [invalid_order, invalid_session, idempotency_conflict, body_too_large, unsupported_media_type, order_unavailable, authentication_unavailable]
             message: { type: string, minLength: 1 }
     NewOrder:
       type: object
@@ -186,8 +214,22 @@ components:
       required: [restaurant_id, customer_name, items]
       properties:
         restaurant_id: { type: string, format: uuid }
-        customer_id: { type: string, format: uuid, nullable: true, description: Identificador opcional informado pelo cliente. }
-        customer_name: { type: string, minLength: 1, maxLength: 120 }
+        customer_name: { type: string, minLength: 1, maxLength: 120, description: Nome de quem recebe o pedido. }
+        delivery:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [street, street_number, neighborhood, city, state, postal_code, fee_cents]
+          description: Endereço e frete gravados com o pedido. Use CEP com oito dígitos.
+          example: { street: Rua das Flores, street_number: '12', neighborhood: Centro, city: São Paulo, state: SP, postal_code: '01001000', fee_cents: 1500 }
+          properties:
+            street: { type: string, minLength: 1, pattern: '\S' }
+            street_number: { type: string, minLength: 1, pattern: '\S' }
+            neighborhood: { type: string, minLength: 1, pattern: '\S' }
+            city: { type: string, minLength: 1, pattern: '\S' }
+            state: { type: string, pattern: '^[A-Z]{2}$' }
+            postal_code: { type: string, pattern: '^[0-9]{8}$' }
+            fee_cents: { type: integer, minimum: 0, maximum: 100000000, description: Frete em centavos de real. Zero indica frete grátis. }
         notes: { type: string, nullable: true, maxLength: 1000 }
         items:
           type: array

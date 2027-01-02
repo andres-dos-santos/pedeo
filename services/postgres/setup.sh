@@ -17,6 +17,11 @@ has_key() {
   grep -Eq "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" .env
 }
 
+if ! has_key STORE_PASSWORD; then
+  password=$(openssl rand -hex 24)
+  printf '\nSTORE_PASSWORD=%s\n' "$password" >> .env
+fi
+
 if ! has_key RABBITMQ_DEFAULT_USER; then
   printf '\nRABBITMQ_DEFAULT_USER=pedeo\n' >> .env
 fi

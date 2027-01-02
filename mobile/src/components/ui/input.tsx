@@ -1,9 +1,12 @@
 import { createContext, useContext, useState, type ComponentProps } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 
+import { Text } from '@/components/ui/text';
 import { font } from '@/constants/font';
+import { useTheme } from '@/hooks/use-theme';
 
-const InputContext = createContext<{ label: string; error?: string } | null>(null);
+type InputDescription = { label: string; error?: string; hint?: string };
+const InputContext = createContext<InputDescription | null>(null);
 
 function useInput() {
   const input = useContext(InputContext);
@@ -11,31 +14,44 @@ function useInput() {
   return input;
 }
 
-type RootProps = ComponentProps<typeof View> & { label: string; error?: string };
+type RootProps = ComponentProps<typeof View> & InputDescription;
 
-function Root({ label, error, ...props }: RootProps) {
+function Root({ label, error, hint, ...props }: RootProps) {
   return (
-    <InputContext.Provider value={{ label, error }}>
+    <InputContext.Provider value={{ label, error, hint }}>
       <View {...props} />
     </InputContext.Provider>
   );
 }
 
 function Label({ style, ...props }: ComponentProps<typeof Text>) {
+  const colors = useTheme();
   const { label } = useInput();
-  return <Text {...props} style={[styles.label, style]}>{label}</Text>;
+  return (
+    <Text {...props} style={[styles.label, { color: colors.text }, style]}>
+      {label}
+    </Text>
+  );
 }
 
-function Field({ style, onFocus, onBlur, ...props }: ComponentProps<typeof TextInput>) {
-  const { label, error } = useInput();
+type FieldProps = ComponentProps<typeof TextInput> & {
+  focusedStyle?: ComponentProps<typeof TextInput>['style'];
+};
+
+function Field({ style, focusedStyle, onFocus, onBlur, ...props }: FieldProps) {
+  const colors = useTheme();
+  const { label, error, hint } = useInput();
   const [focused, setFocused] = useState(false);
 
   return (
     <TextInput
       accessibilityLabel={label}
-      accessibilityHint={error}
-      placeholderTextColor="#81766E"
+      accessibilityHint={error ?? hint}
+      placeholderTextColor={colors.textPlaceholder}
+      selectionColor={colors.brand}
+      underlineColorAndroid={colors.transparent}
       {...props}
+      allowFontScaling={false}
       onFocus={(event) => {
         setFocused(true);
         onFocus?.(event);
@@ -44,33 +60,56 @@ function Field({ style, onFocus, onBlur, ...props }: ComponentProps<typeof TextI
         setFocused(false);
         onBlur?.(event);
       }}
-      style={[styles.field, focused && styles.focus, !!error && styles.invalid, style]}
+      style={[
+        styles.field,
+        {
+          backgroundColor: colors.background,
+          color: colors.text,
+          borderColor: colors.border,
+        },
+        style,
+        focused && { borderColor: colors.brand },
+        focused && focusedStyle,
+        !!error && { borderColor: colors.error },
+      ]}
     />
   );
 }
 
 function ErrorMessage({ style, ...props }: ComponentProps<typeof Text>) {
+  const colors = useTheme();
   const { error } = useInput();
   if (!error) return null;
-  return <Text accessibilityRole="alert" {...props} style={[styles.error, style]}>{error}</Text>;
+  return (
+    <Text
+      accessibilityRole="alert"
+      {...props}
+      style={[styles.error, { color: colors.error }, style]}
+    >
+      {error}
+    </Text>
+  );
 }
 
-export const Input = { Root, Label, Field, Error: ErrorMessage };
+function Hint() {
+  const colors = useTheme();
+  const { hint } = useInput();
+  if (!hint) return null;
+  return <Text style={[styles.hint, { color: colors.textSecondary }]}>{hint}</Text>;
+}
+
+export const Input = { Root, Label, Field, Error: ErrorMessage, Hint };
 
 const styles = StyleSheet.create({
-  label: { fontFamily: font.sans[600], color: '#271E19', fontSize: 15, marginBottom: 8 },
+  label: { fontFamily: font.sans[600], fontSize: 15, marginBottom: 8 },
   field: {
     fontFamily: font.sans[400],
-    backgroundColor: '#FFFFFF',
     padding: 16,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#928880',
-    color: '#271E19',
     fontSize: 16,
     minHeight: 54,
   },
-  focus: { borderColor: '#B83614' },
-  invalid: { borderColor: '#A41616' },
-  error: { fontFamily: font.sans[400], color: '#A41616', marginTop: 8 },
+  error: { fontFamily: font.sans[400], marginTop: 8 },
+  hint: { marginTop: 4, fontFamily: font.sans[400], fontSize: 12, lineHeight: 18 },
 });

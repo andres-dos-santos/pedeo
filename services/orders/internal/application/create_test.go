@@ -79,3 +79,41 @@ func TestCreateReturnsStoreResult(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateDelivery(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		change    func(*domain.Delivery)
+		wantTotal int64
+	}{
+		{"delivery fee once", func(*domain.Delivery) {}, 2200},
+		{"free delivery", func(d *domain.Delivery) { d.FeeCents = 0 }, 700},
+		{"negative fee", func(d *domain.Delivery) { d.FeeCents = -1 }, -1},
+		{"fee too large", func(d *domain.Delivery) { d.FeeCents = 100000001 }, -1},
+		{"missing street", func(d *domain.Delivery) { d.Street = " " }, -1},
+		{"missing number", func(d *domain.Delivery) { d.StreetNumber = "" }, -1},
+		{"missing neighborhood", func(d *domain.Delivery) { d.Neighborhood = "" }, -1},
+		{"missing city", func(d *domain.Delivery) { d.City = "" }, -1},
+		{"invalid state", func(d *domain.Delivery) { d.State = "São Paulo" }, -1},
+		{"invalid postal code", func(d *domain.Delivery) { d.PostalCode = "01001" }, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := domain.Delivery{Street: "Rua das Flores", StreetNumber: "12", Neighborhood: "Centro",
+				City: "São Paulo", State: "SP", PostalCode: "01001000", FeeCents: 1500}
+			tc.change(&d)
+			o := domain.Order{RestaurantID: "764aae53-aaf1-439b-a204-958d7f868151", CustomerName: "Ana",
+				Items: []domain.Item{{Name: "Café", Quantity: 2, UnitPriceCents: 350}}, Delivery: &d}
+			store := new(spy)
+			_, err := (CreateOrder{Store: store}).Execute(context.Background(), "delivery", o)
+			if tc.wantTotal < 0 {
+				if !errors.Is(err, domain.ErrInvalidOrder) || store.calls != 0 {
+					t.Fatalf("invalid delivery: err=%v writes=%d", err, store.calls)
+				}
+				return
+			}
+			if err != nil || store.calls != 1 || store.total != tc.wantTotal {
+				t.Fatalf("err=%v writes=%d total=%d, want %d", err, store.calls, store.total, tc.wantTotal)
+			}
+		})
+	}
+}

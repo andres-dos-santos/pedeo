@@ -29,17 +29,29 @@ func (s Orders) CreateOnce(ctx context.Context, key string, o domain.Order, tota
 		return application.Receipt{}, err
 	}
 
+	var delivery any
+	if d := o.Delivery; d != nil {
+		raw, err := json.Marshal(map[string]any{
+			"street": d.Street, "street_number": d.StreetNumber, "neighborhood": d.Neighborhood,
+			"city": d.City, "state": d.State, "postal_code": d.PostalCode, "fee_cents": d.FeeCents,
+		})
+		if err != nil {
+			return application.Receipt{}, err
+		}
+		delivery = string(raw)
+	}
+
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return application.Receipt{}, err
 	}
 	defer tx.Rollback()
 
-	args := []any{o.RestaurantID, key, o.CustomerID, o.CustomerName, o.Notes, string(data), total}
+	args := []any{o.RestaurantID, key, o.CustomerID, o.CustomerName, o.Notes, string(data), total, delivery}
 	var r application.Receipt
 	err = tx.QueryRowContext(ctx, `
- INSERT INTO public.orders (restaurant_id,idempotency_key,customer_id,customer_name,notes,items,total_cents)
- VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)
+ INSERT INTO public.orders (restaurant_id,idempotency_key,customer_id,customer_name,notes,items,total_cents,delivery)
+ VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8::jsonb)
  ON CONFLICT (restaurant_id,idempotency_key) DO NOTHING
  RETURNING id,status,total_cents`, args...).Scan(&r.ID, &r.Status, &r.TotalCents)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -77,6 +89,7 @@ func findReplay(ctx context.Context, tx *sql.Tx, args []any) (application.Receip
  SELECT id,status,total_cents,
         customer_id IS NOT DISTINCT FROM $3::uuid AND customer_name=$4
         AND notes IS NOT DISTINCT FROM $5::text AND items=$6::jsonb AND total_cents=$7
+        AND delivery IS NOT DISTINCT FROM $8::jsonb
  FROM public.orders WHERE restaurant_id=$1 AND idempotency_key=$2`, args...).Scan(&r.ID, &r.Status, &r.TotalCents, &same)
 	if err != nil {
 		return application.Receipt{}, err

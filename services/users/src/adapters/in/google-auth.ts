@@ -5,7 +5,8 @@ import {
   type SignInWithGoogle
 } from '../../application/sign-in-with-google.ts'
 
-import { envelope, errorResponse, failure, metadata, nullObject, success } from './http-response.ts'
+import { errorResponse, failure, success } from './http-response.ts'
+import { sessionResponse } from './session-response.ts'
 
 export function registerGoogleAuth(
   app: FastifyInstance,
@@ -45,48 +46,7 @@ export function registerGoogleAuth(
           examples: [{ idToken: 'GOOGLE_ID_TOKEN' }]
         },
         response: {
-          200: {
-            ...envelope,
-            description: 'Usuário autenticado.',
-            properties: {
-              metadata,
-              error: nullObject,
-              data: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['user', 'accessToken', 'tokenType', 'expiresIn'],
-                properties: {
-                  user: {
-                    type: 'object',
-                    additionalProperties: false,
-                    required: ['id', 'email', 'name'],
-                    properties: {
-                      id: { type: 'string', format: 'uuid' },
-                      email: { type: 'string' },
-                      name: { type: 'string', nullable: true }
-                    }
-                  },
-                  accessToken: { type: 'string' },
-                  tokenType: { type: 'string', enum: ['Bearer'] },
-                  expiresIn: { type: 'integer', enum: [900], description: 'Segundos.' }
-                }
-              }
-            },
-            example: {
-              data: {
-                user: {
-                  id: '00000000-0000-4000-8000-000000000001',
-                  email: 'user@example.com',
-                  name: 'Example'
-                },
-                accessToken: 'PEDEO_ACCESS_TOKEN',
-                tokenType: 'Bearer',
-                expiresIn: 900
-              },
-              metadata: {},
-              error: null
-            }
-          },
+          200: sessionResponse,
           400: errorResponse('invalid_request', 'Invalid request.'),
           401: errorResponse('invalid_google_token', 'Invalid Google ID token.'),
           413: errorResponse('invalid_request', 'Invalid request.'),

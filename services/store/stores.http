@@ -1,0 +1,49 @@
+# Ajuste a porta para STORE_HTTP_PORT se estiver definida em services/.env.
+@baseUrl = http://127.0.0.1:8083
+
+### Listar as lojas
+GET {{baseUrl}}/stores
+
+### Cadastrar uma loja com sessão do Users
+# @name createStore
+POST {{baseUrl}}/stores
+Authorization: Bearer {{$processEnv PEDEO_ACCESS_TOKEN}}
+Content-Type: application/json
+
+{
+  "name": "Forno da Vila",
+  "address": {
+    "street": "Rua das Flores",
+    "streetNumber": "42",
+    "neighborhood": "Centro",
+    "city": "São Paulo",
+    "state": "SP",
+    "postalCode": "01001-000"
+  },
+  "deliveryFeeCents": 1500
+}
+
+### Consultar a loja criada
+GET {{baseUrl}}/stores/{{createStore.response.body.$.data.id}}
+
+### Criar um grupo na loja criada acima
+# @name createGroup
+POST {{baseUrl}}/stores/{{createStore.response.body.$.data.id}}/groups
+Authorization: Bearer {{$processEnv PEDEO_ACCESS_TOKEN}}
+Content-Type: application/json
+
+{
+  "name": "Pizzas",
+  "position": 1
+}
+
+### Criar um produto no grupo criado acima
+POST {{baseUrl}}/stores/{{createStore.response.body.$.data.id}}/groups/{{createGroup.response.body.$.data.id}}/products
+Authorization: Bearer {{$processEnv PEDEO_ACCESS_TOKEN}}
+Content-Type: application/json
+
+{
+  "name": "Marguerita",
+  "description": "Molho de tomate e manjericão.",
+  "priceCents": 4200
+}

@@ -9,12 +9,13 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.pedeo.mobile"
+      "bundleIdentifier": "com.pedeo",
+      "entitlements": { "aps-environment": "development" }
     },
     "android": {
-      "package": "com.pedeo.mobile",
+      "package": "com.pedeo",
+      "permissions": ["android.permission.POST_NOTIFICATIONS"],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -29,17 +30,29 @@
       "expo-router",
       "expo-video",
       [
-        "expo-splash-screen",
+        "expo-location",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "locationWhenInUsePermission": "O Pedeo usa sua localização para sugerir o endereço de entrega.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false
         }
-      ]
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      ["expo-build-properties", { "ios": { "useFrameworks": "dynamic" } }],
+      ["react-native-permissions", { "iosPermissions": ["Notifications"] }],
+      ["expo-secure-store", { "faceIDPermission": false }]
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "3e49da08-d4de-4cad-91c7-f473e7fcf511"
+      }
+    },
+    "owner": "andresprojects"
   }
 }

@@ -1,4 +1,5 @@
 import type { GoogleIdentity, User } from '../domain/user.ts'
+import { type AccessTokenIssuer, issueSession } from './session.ts'
 
 export class InvalidGoogleToken extends Error {}
 export class AuthenticationUnavailable extends Error {}
@@ -9,10 +10,6 @@ export interface GoogleIdentityVerifier {
 
 export interface GoogleUserRepository {
   findOrCreate(identity: GoogleIdentity): Promise<User>
-}
-
-export interface AccessTokenIssuer {
-  issue(userId: string): Promise<{ accessToken: string; expiresIn: number }>
 }
 
 export class SignInWithGoogle {
@@ -35,8 +32,6 @@ export class SignInWithGoogle {
 
     const user = await this.users.findOrCreate(identity)
 
-    const token = await this.tokens.issue(user.id)
-
-    return { user, ...token, tokenType: 'Bearer' as const }
+    return issueSession(this.tokens, user)
   }
 }
