@@ -1,16 +1,12 @@
-# Desenvolvimento dos serviços do Pedeo
+Pedeo: orders, messages, users
+Regras de negócio no domínio; aplicação orquestra e define portas; HTTP, persistência e mensageria em adaptadores; injeção no ponto de entrada.
+Não importe código interno de outro serviço.
+Regra crítica alterada ou bug corrigido: teste unitário (sucesso, rejeição, falha, efeitos indevidos).
+API alterada: atualize OpenAPI/Swagger (auth, parâmetros, schemas, exemplos, erros), confira com o comportamento real e registre incompatibilidades.
+Ao concluir: confira a direção das dependências, teste e informe pendências e lacunas de cobertura.
 
-Para implementar, refatorar ou revisar código em `orders`, `messages` ou `users`, leia e aplique [pedeo-clean-architecture](../.agents/skills/pedeo-clean-architecture/SKILL.md). Use a versão deste projeto como referência para os três serviços.
+Leia a skill em ../.agents/skills/<nome>/SKILL.md só no caso indicado:
 
-- O domínio concentra as regras de negócio. A aplicação orquestra os casos de uso e define as portas que consome.
-- Mantenha HTTP, persistência e mensageria nos adaptadores. Injete as dependências no ponto de entrada do serviço.
-- Preserve a autonomia dos serviços. Evite importar código interno de outro serviço.
-- Antes de concluir, confira a direção das dependências, teste a mudança e informe qualquer validação pendente.
-
-## Testes unitários
-
-Ao implementar, corrigir ou revisar código nos três serviços, aplique [pedeo-unit-tests](../.agents/skills/pedeo-unit-tests/SKILL.md). Entregue testes unitários para as regras críticas alteradas e para regressões. Verifique resultados e efeitos indevidos em cenários de sucesso, rejeição e falha. Informe lacunas de cobertura.
-
-## Documentação HTTP
-
-Ao criar, alterar ou revisar uma API dos três serviços, aplique [pedeo-swagger-docs](../.agents/skills/pedeo-swagger-docs/SKILL.md). Mantenha o contrato OpenAPI e os exemplos de Swagger atualizados com a implementação. Confira autenticação, parâmetros, schemas, respostas de sucesso e erro. Registre mudanças incompatíveis e verifique a documentação contra o comportamento real.
+pedeo-clean-architecture: novo caso de uso, refatoração estrutural ou revisão de arquitetura.
+pedeo-unit-tests: escrever ou revisar testes.
+pedeo-swagger-docs: criar, alterar ou revisar contrato HTTP.
